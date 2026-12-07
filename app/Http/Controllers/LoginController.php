@@ -30,7 +30,8 @@ class LoginController extends Controller
             'password' => $request->password,
         ];
 
-        if (Auth::attempt($credentials)) {
+        // Web hanya untuk PT TSA; akun perusahaan luar memakai aplikasi mobile.
+        if (Auth::attempt($credentials + ['role' => User::WEB_ROLES])) {
             $request->session()->regenerate();
             EnsureSingleActiveSession::remember($request->session()->getId());
 
