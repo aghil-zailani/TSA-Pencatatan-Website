@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\MilikPerusahaan;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -65,6 +66,31 @@ class Barang extends Model
         'berat_barang' => 'decimal:2',
     ];
 
+    /**
+     * Kategori inspeksi barang. Data web terbaru menyimpannya di
+     * tipe_barang_kategori; data lama menyimpannya di tipe_barang.
+     */
+    public function kategoriInspeksi(): ?string
+    {
+        foreach ([$this->tipe_barang_kategori, $this->tipe_barang] as $nilai) {
+            $nilai = strtoupper(trim((string) $nilai));
+
+            if (in_array($nilai, self::KATEGORI_INSPEKSI, true)) {
+                return $nilai;
+            }
+        }
+
+        return null;
+    }
+
+    /** Hanya barang APAR/HYDRANT, baik format data lama maupun baru. */
+    public function scopeInspeksi(Builder $query): void
+    {
+        $query->where(fn (Builder $q) => $q
+            ->whereIn($query->qualifyColumn('tipe_barang_kategori'), self::KATEGORI_INSPEKSI)
+            ->orWhereIn($query->qualifyColumn('tipe_barang'), self::KATEGORI_INSPEKSI));
+    }
+
     public function qrCodes(): HasMany
     {
         return $this->hasMany(QrCode::class, 'id_barang', 'id_barang');
@@ -78,12 +104,5 @@ class Barang extends Model
     public function laporan(): HasMany
     {
         return $this->hasMany(LaporanAPK::class, 'id_barang', 'id_barang');
-    }
-
-    public function laporanTerakhir(): HasOne
-    {
-        return $this->hasOne(LaporanAPK::class, 'id_barang', 'id_barang')
-            ->orderByDesc('tanggal_inspeksi')
-            ->orderByDesc('created_at');
     }
 }

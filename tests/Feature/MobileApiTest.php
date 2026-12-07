@@ -69,7 +69,7 @@ class MobileApiTest extends TestCase
             ->assertJsonPath('data.0.nomor_identifikasi', 'TSA-APAR-1');
     }
 
-    public function test_supervisor_umum_manages_barang_with_generated_qr(): void
+    public function test_supervisor_umum_manages_barang_with_a_qr_per_unit(): void
     {
         Storage::fake('public');
         $alpha = $this->perusahaan('alpha');
@@ -78,21 +78,29 @@ class MobileApiTest extends TestCase
         $response = $this->postJson('/api/supervisor-umum/barang', [
             'nama_barang' => 'APAR Powder 6Kg',
             'tipe_barang_kategori' => 'APAR',
+            'jumlah_barang' => 2,
+            'media' => 'Powder',
             'lokasi' => 'Lobi',
         ])->assertCreated();
 
         $id = $response->json('data.id_barang');
         $this->assertSame("SU{$alpha->id}-APAR-0001", $id);
-        $this->assertSame($id, $response->json('data.nomor_identifikasi'));
-        $this->assertNotNull($response->json('data.qr_code_url'));
-        Storage::disk('public')->assertExists("qrcodes/{$id}.png");
-        $this->assertDatabaseHas('barangs', ['id_barang' => $id, 'supervisor_umum_id' => $alpha->id, 'lokasi' => 'Lobi']);
+        $this->assertSame(["{$id}-001", "{$id}-002"], array_column($response->json('data.qr_codes'), 'nomor_identifikasi'));
+        Storage::disk('public')->assertExists(["qrcodes/{$id}-001.png", "qrcodes/{$id}-002.png"]);
+        $this->assertDatabaseHas('barangs', [
+            'id_barang' => $id, 'supervisor_umum_id' => $alpha->id, 'tipe_barang' => 'Barang Jadi',
+            'media' => 'Powder', 'satuan' => 'unit', 'lokasi' => 'Lobi',
+        ]);
 
-        $this->postJson('/api/supervisor-umum/scan-qr', ['nomor_identifikasi' => "ID Barang: {$id}\nNomor Identifikasi: {$id}"])
+        $this->getJson('/api/barangs')->assertOk()->assertJsonCount(2, 'data');
+        $this->postJson('/api/supervisor-umum/scan-qr', ['nomor_identifikasi' => "ID Barang: {$id}
+Nomor Identifikasi: {$id}-002"])
             ->assertOk()->assertJsonPath('status', 'exists');
 
-        $this->putJson("/api/supervisor-umum/barang/{$id}", ['lokasi' => 'Gudang'])
-            ->assertOk()->assertJsonPath('data.lokasi', 'Gudang');
+        $this->putJson("/api/supervisor-umum/barang/{$id}", ['lokasi' => 'Gudang', 'jumlah_barang' => 3])
+            ->assertOk()->assertJsonPath('data.lokasi', 'Gudang')->assertJsonCount(3, 'data.qr_codes');
+        $this->putJson("/api/supervisor-umum/barang/{$id}", ['jumlah_barang' => 1])
+            ->assertUnprocessable()->assertJsonValidationErrors('jumlah_barang');
 
         $this->actingAs($this->perusahaan('beta'), 'sanctum');
         $this->putJson("/api/supervisor-umum/barang/{$id}", ['lokasi' => 'Curian'])->assertNotFound();
@@ -101,8 +109,35 @@ class MobileApiTest extends TestCase
         $this->actingAs($alpha, 'sanctum');
         $this->deleteJson("/api/supervisor-umum/barang/{$id}")->assertOk();
         $this->assertDatabaseMissing('barangs', ['id_barang' => $id]);
-        $this->assertDatabaseMissing('qr_codes', ['nomor_identifikasi' => $id]);
-        Storage::disk('public')->assertMissing("qrcodes/{$id}.png");
+        $this->assertDatabaseMissing('qr_codes', ['id_barang' => $id]);
+        Storage::disk('public')->assertMissing("qrcodes/{$id}-001.png");
+    }
+
+    public function test_old_format_barang_and_inspection_status_per_unit(): void
+    {
+        $alpha = $this->perusahaan('alpha');
+        Barang::create([
+            'id_barang' => 'APARCO-101125', 'nama_barang' => 'APAR CO2 3Kg', 'tipe_barang' => 'APAR',
+            'kondisi' => 'bagus', 'jumlah_barang' => 2, 'supervisor_umum_id' => $alpha->id,
+        ]);
+        QrCode::create(['id_barang' => 'APARCO-101125', 'nomor_identifikasi' => 'APAR-CO2-001']);
+        QrCode::create(['id_barang' => 'APARCO-101125', 'nomor_identifikasi' => 'APAR-CO2-002']);
+
+        $this->actingAs($alpha, 'sanctum');
+        $this->getJson('/api/barangs')->assertOk()->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.tipe_barang_kategori', 'APAR');
+        $this->getJson('/api/barang/ringkasan')->assertOk()
+            ->assertJsonPath('apar.total', 2)->assertJsonPath('apar.baik', 2);
+
+        $this->actingAs($this->inspektor('insp_alpha', $alpha), 'sanctum');
+        $this->postJson('/api/laporan-apk', [
+            'qr_code_data' => 'APAR-CO2-001', 'tanggal_inspeksi' => now()->toDateString(), 'lokasi_alat' => 'Lobi',
+            'kondisi_fisik' => 'Good', 'tindakan' => 'Good', 'selang' => 'Good', 'pressure_gauge' => 'Good', 'safety_pin' => 'Good',
+        ])->assertCreated()->assertJsonPath('tipe_terdeteksi', 'APAR');
+
+        $this->getJson('/api/barang/APAR-CO2-001')->assertJsonPath('data.inspection_status.is_due', false);
+        $this->getJson('/api/barang/APAR-CO2-002')->assertJsonPath('data.inspection_status.is_due', true);
+        $this->getJson('/api/barang/detail/APAR-CO2-002')->assertJsonPath('data.laporan_terakhir', null);
     }
 
     public function test_hydrant_report_is_saved_and_validated_by_its_supervisor_umum(): void

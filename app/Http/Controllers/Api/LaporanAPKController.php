@@ -19,13 +19,13 @@ class LaporanAPKController extends Controller
 
     public function terakhir(string $qr): JsonResponse
     {
-        $qrCode = QrCode::with('barang.laporanTerakhir')->nomor($qr)->first();
+        $qrCode = QrCode::with(['barang', 'laporanTerakhir'])->nomor($qr)->first();
 
         if (! $qrCode?->barang) {
             return response()->json(['message' => 'QR Code atau barang tidak ditemukan.'], 404);
         }
 
-        $laporan = $qrCode->barang->laporanTerakhir;
+        $laporan = $qrCode->laporanTerakhir;
 
         return response()->json([
             'message' => $laporan ? 'Data inspeksi terakhir ditemukan.' : 'Belum ada riwayat inspeksi.',

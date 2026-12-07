@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class QrCode extends Model
 {
@@ -37,6 +38,14 @@ class QrCode extends Model
         return $this->belongsTo(Barang::class, 'id_barang', 'id_barang');
     }
 
+    /** Laporan inspeksi terakhir unit ini (laporan menyimpan nomor QR di id_qr). */
+    public function laporanTerakhir(): HasOne
+    {
+        return $this->hasOne(LaporanAPK::class, 'id_qr', 'nomor_identifikasi')
+            ->orderByDesc('tanggal_inspeksi')
+            ->orderByDesc('created_at');
+    }
+
     /**
      * Cari berdasarkan nomor identifikasi, tanpa membedakan huruf besar/kecil
      * dan spasi. Menerima isi QR lengkap ("...\nNomor Identifikasi: X\n...")
@@ -59,12 +68,16 @@ class QrCode extends Model
     }
 
     /**
-     * Kategori inspeksi (APAR/HYDRANT) dari kategori barang, nomor QR,
-     * atau nama barang, berurutan.
+     * Kategori inspeksi (APAR/HYDRANT) dari data barang, lalu ditebak dari
+     * nomor QR atau nama barang.
      */
     public function kategori(): string
     {
-        foreach ([$this->barang?->tipe_barang_kategori, $this->nomor_identifikasi, $this->barang?->nama_barang] as $teks) {
+        if ($kategori = $this->barang?->kategoriInspeksi()) {
+            return $kategori;
+        }
+
+        foreach ([$this->nomor_identifikasi, $this->barang?->nama_barang] as $teks) {
             $teks = strtoupper((string) $teks);
 
             if (str_contains($teks, 'APAR') || str_contains($teks, 'APACO')) {
@@ -76,6 +89,6 @@ class QrCode extends Model
             }
         }
 
-        return strtoupper((string) $this->barang?->tipe_barang_kategori) ?: 'UNKNOWN';
+        return 'UNKNOWN';
     }
 }

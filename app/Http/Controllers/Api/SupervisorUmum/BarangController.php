@@ -14,8 +14,9 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 /**
- * Barang APAR/HYDRANT milik perusahaan supervisor umum. Satu barang = satu unit
- * dengan satu QR; nomor identifikasi dan gambar QR dibuat otomatis.
+ * Barang APAR/HYDRANT milik perusahaan supervisor umum. Sama seperti web,
+ * satu barang punya jumlah_barang unit dan setiap unit punya QR sendiri
+ * ("{id_barang}-001", "-002", ...); inspeksi dilakukan per QR.
  */
 class BarangController extends Controller
 {
@@ -44,33 +45,36 @@ class BarangController extends Controller
         $barang = DB::transaction(function () use ($validated, $user) {
             $barang = Barang::create($validated + [
                 'id_barang' => $this->idBaru($user->id, $validated['tipe_barang_kategori']),
-                'jumlah_barang' => 1,
-                'satuan' => 'unit',
+                'tipe_barang' => 'Barang Jadi',
+                'satuan' => $validated['satuan'] ?? 'unit',
+                'kondisi' => $validated['kondisi'] ?? 'baik',
                 'created_by_id' => $user->id,
                 'created_by_role' => $user->role,
                 'supervisor_umum_id' => $user->id,
             ]);
-
-            $barang->qrCodes()->create([
-                'nomor_identifikasi' => $barang->id_barang,
-                'qr_code_path' => $this->simpanGambarQr($barang),
-                'tanggal_pembuatan' => now(),
-                'status_qr' => 'sudah_generate',
-            ]);
+            $this->lengkapiQr($barang);
 
             return $barang;
         });
 
         return response()->json([
             'status' => 'success',
-            'message' => 'Barang berhasil ditambahkan dan QR code dibuat.',
+            'message' => "Barang berhasil ditambahkan dan {$barang->jumlah_barang} QR code dibuat.",
             'data' => $this->barangArray($barang),
         ], 201);
     }
 
+    /** Ubah data barang; menambah jumlah membuat QR untuk unit barunya. */
     public function update(Request $request, Barang $barang): JsonResponse
     {
-        $barang->update($request->validate($this->rules(wajib: false)));
+        $validated = $request->validate([
+            'jumlah_barang' => ['sometimes', 'integer', 'min:'.max(1, $barang->qrCodes()->count()), 'max:100'],
+        ] + $this->rules(wajib: false), ['jumlah_barang.min' => 'Jumlah tidak boleh kurang dari unit yang sudah punya QR (:min).']);
+
+        DB::transaction(function () use ($barang, $validated) {
+            $barang->update($validated);
+            $this->lengkapiQr($barang);
+        });
 
         return response()->json([
             'status' => 'success',
@@ -92,6 +96,7 @@ class BarangController extends Controller
         return response()->json(['status' => 'success', 'message' => 'Barang berhasil dihapus.']);
     }
 
+    /** Field mengikuti form barang APAR/HYDRANT di web, ditambah lokasi. */
     private function rules(bool $wajib = true): array
     {
         $isi = $wajib ? 'required' : 'sometimes';
@@ -99,17 +104,21 @@ class BarangController extends Controller
         return [
             'nama_barang' => [$isi, 'string', 'max:255'],
             'tipe_barang_kategori' => [$isi, Rule::in(Barang::KATEGORI_INSPEKSI)],
-            'tipe_barang' => ['nullable', 'string', 'max:255'],
+            'jumlah_barang' => [$isi, 'integer', 'min:1', 'max:100'],
+            'jenis_barang' => ['nullable', 'string', 'max:255'],
+            'media' => ['nullable', 'string', 'max:255'],
             'merek_barang' => ['nullable', 'string', 'max:255'],
             'ukuran_barang' => ['nullable', 'string', 'max:255'],
             'berat_barang' => ['nullable', 'numeric', 'min:0'],
-            'lokasi' => ['nullable', 'string', 'max:255'],
+            'satuan' => ['nullable', 'string', 'max:50'],
             'kondisi' => ['nullable', 'string', 'max:255'],
+            'lokasi' => ['nullable', 'string', 'max:255'],
         ];
     }
 
     /**
-     * Id unik barang perusahaan, mis. "SU12-APAR-0003". Awalan "SU{id}-" tidak
+     * Id unik barang perusahaan, mis. "SU12-APAR-0003"; QR unitnya
+     * "SU12-APAR-0003-001". Awalan "SU{id}-" tidak
      * pernah dipakai web internal sehingga tidak bentrok dengan id barang TSA.
      */
     private function idBaru(int $perusahaanId, string $kategori): string
@@ -124,17 +133,32 @@ class BarangController extends Controller
         return $id;
     }
 
+    /** Buat QR untuk unit yang belum punya, sampai sebanyak jumlah_barang. */
+    private function lengkapiQr(Barang $barang): void
+    {
+        for ($unit = $barang->qrCodes()->count() + 1; $unit <= $barang->jumlah_barang; $unit++) {
+            $nomor = $barang->id_barang.'-'.str_pad((string) $unit, 3, '0', STR_PAD_LEFT);
+
+            $barang->qrCodes()->create([
+                'nomor_identifikasi' => $nomor,
+                'qr_code_path' => $this->simpanGambarQr($barang, $nomor),
+                'tanggal_pembuatan' => now(),
+                'status_qr' => 'sudah_generate',
+            ]);
+        }
+    }
+
     /** Simpan PNG QR (format isi sama dengan QR buatan web) dan kembalikan path-nya. */
-    private function simpanGambarQr(Barang $barang): string
+    private function simpanGambarQr(Barang $barang, string $nomor): string
     {
         $isi = implode("\n", [
             'ID Barang: '.$barang->id_barang,
             'Nama Barang: '.$barang->nama_barang,
-            'Nomor Identifikasi: '.$barang->id_barang,
+            'Nomor Identifikasi: '.$nomor,
             'Tanggal Pembuatan: '.now()->format('d-m-Y H:i:s'),
         ]);
 
-        $path = "qrcodes/{$barang->id_barang}.png";
+        $path = "qrcodes/{$nomor}.png";
         Storage::disk('public')->put($path, Builder::create()
             ->writer(new PngWriter)
             ->data($isi)
@@ -148,14 +172,19 @@ class BarangController extends Controller
 
     private function barangArray(Barang $barang, ?QrCode $qrCode = null): array
     {
-        $qrCode ??= $barang->qrCodes()->first();
+        $qrCodes = $barang->qrCodes()->orderBy('nomor_identifikasi')->get();
+        $qrCode ??= $qrCodes->first();
 
         return $barang->only([
-            'id_barang', 'nama_barang', 'tipe_barang_kategori', 'tipe_barang', 'merek_barang',
-            'ukuran_barang', 'berat_barang', 'lokasi', 'kondisi', 'jumlah_barang',
+            'id_barang', 'nama_barang', 'tipe_barang_kategori', 'jenis_barang', 'media', 'merek_barang',
+            'ukuran_barang', 'berat_barang', 'satuan', 'lokasi', 'kondisi', 'jumlah_barang',
         ]) + [
             'nomor_identifikasi' => $qrCode?->nomor_identifikasi,
             'qr_code_url' => storage_url($qrCode?->qr_code_path),
+            'qr_codes' => $qrCodes->map(fn (QrCode $qr) => [
+                'nomor_identifikasi' => $qr->nomor_identifikasi,
+                'qr_code_url' => storage_url($qr->qr_code_path),
+            ])->all(),
         ];
     }
 }
