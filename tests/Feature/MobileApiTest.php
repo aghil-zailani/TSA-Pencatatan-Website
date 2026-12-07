@@ -9,6 +9,7 @@ use App\Models\QrCode;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -225,6 +226,35 @@ Nomor Identifikasi: {$id}-002"])
         $this->getJson('/api/notifikasi')->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.judul', 'Barang Belum Pernah Dicek ❌');
+    }
+
+    public function test_mobile_user_changes_password_with_current_password_and_logs_out(): void
+    {
+        $insp = $this->inspektor('insp-alpha', $this->perusahaan('alpha'));
+        $token = $insp->createToken('mobile')->plainTextToken;
+        $headers = ['Authorization' => "Bearer {$token}"];
+
+        $this->putJson('/api/user/update', [
+            'current_password' => 'salah',
+            'password' => 'passwordbaru',
+            'password_confirmation' => 'passwordbaru',
+        ], $headers)->assertUnprocessable()->assertJsonValidationErrors('current_password');
+
+        $this->putJson('/api/user/update', [
+            'current_password' => 'password123',
+            'password' => 'pendek',
+            'password_confirmation' => 'pendek',
+        ], $headers)->assertUnprocessable()->assertJsonValidationErrors('password');
+
+        $this->putJson('/api/user/update', [
+            'current_password' => 'password123',
+            'password' => 'passwordbaru',
+            'password_confirmation' => 'passwordbaru',
+        ], $headers)->assertOk();
+        $this->assertTrue(Hash::check('passwordbaru', $insp->fresh()->password));
+
+        $this->postJson('/api/logout', [], $headers)->assertOk();
+        $this->assertSame(0, $insp->tokens()->count());
     }
 
     private function user(string $username, string $role, array $extra = []): User

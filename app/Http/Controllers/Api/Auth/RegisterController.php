@@ -18,7 +18,7 @@ class RegisterController extends Controller
         $validated = $request->validate(PerusahaanController::rules() + [
             'username' => ['required', ...User::USERNAME_RULES, 'unique:users,username'],
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:6', 'confirmed'],
+            'password' => ['required', ...User::PASSWORD_RULES],
         ]);
 
         $validated['foto_instansi'] = $request->file('foto_instansi')?->store('foto_instansi', 'public');

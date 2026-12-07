@@ -23,6 +23,9 @@ class User extends Authenticatable
     /** Aturan username akun mobile; sama dengan validasi login di aplikasi. */
     public const USERNAME_RULES = ['string', 'min:3', 'max:255', 'regex:/^[A-Za-z0-9_]+$/'];
 
+    /** Aturan password baru akun mobile (daftar, akun inspektor, ubah password). */
+    public const PASSWORD_RULES = ['string', 'min:8', 'confirmed'];
+
     /** Role yang boleh login ke aplikasi mobile. */
     public const MOBILE_ROLES = [self::SUPERVISOR_UMUM, self::INSPEKTOR];
 

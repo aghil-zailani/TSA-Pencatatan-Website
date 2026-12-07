@@ -69,7 +69,7 @@ class InspektorController extends Controller
             'username' => [...$isi, ...User::USERNAME_RULES, Rule::unique('users', 'username')->ignore($inspector?->id)],
             'email' => [...$isi, 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($inspector?->id)],
             'no_hp' => [...$isi, 'string', 'max:20'],
-            'password' => [...$isi, 'string', 'min:8', 'confirmed'],
+            'password' => [...$isi, ...User::PASSWORD_RULES],
         ];
     }
 }
