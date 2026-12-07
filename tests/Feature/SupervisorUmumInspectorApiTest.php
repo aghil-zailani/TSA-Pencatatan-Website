@@ -23,7 +23,7 @@ class SupervisorUmumInspectorApiTest extends TestCase
             'lokasi_instansi' => 'Bandung',
             'nama_kontak' => 'Siti Aminah',
             'no_hp' => '08123456789',
-            'username' => 'supervisor-baru',
+            'username' => 'supervisor_baru',
             'email' => 'supervisor@example.com',
             'password' => 'password123',
             'password_confirmation' => 'password123',
@@ -39,12 +39,12 @@ class SupervisorUmumInspectorApiTest extends TestCase
             ->assertJsonPath('user.perusahaan.no_hp', '08123456789')
             ->assertJsonStructure(['access_token', 'token_type', 'user' => ['perusahaan' => ['foto_instansi_url']]]);
 
-        $photoPath = User::where('username', 'supervisor-baru')->value('foto_instansi');
+        $photoPath = User::where('username', 'supervisor_baru')->value('foto_instansi');
         $this->assertNotEmpty($photoPath);
         Storage::disk('public')->assertExists($photoPath);
 
         $this->assertDatabaseHas('users', [
-            'username' => 'supervisor-baru',
+            'username' => 'supervisor_baru',
             'role' => 'supervisor_umum',
             'nama_instansi' => 'Dinas Pemadam',
             'lokasi_instansi' => 'Bandung',
@@ -52,7 +52,7 @@ class SupervisorUmumInspectorApiTest extends TestCase
             'foto_instansi' => $photoPath,
         ]);
         $this->assertFalse(Schema::hasColumn('users', 'password_confirmation'));
-        $this->assertTrue(Hash::check('password123', User::where('username', 'supervisor-baru')->value('password')));
+        $this->assertTrue(Hash::check('password123', User::where('username', 'supervisor_baru')->value('password')));
     }
 
     public function test_registration_without_optional_photo_is_supported(): void
@@ -60,7 +60,7 @@ class SupervisorUmumInspectorApiTest extends TestCase
         $this->postJson('/api/register', [
             'nama_instansi' => 'Dinas Pemadam',
             'lokasi_instansi' => 'Bandung',
-            'username' => 'supervisor-tanpa-foto',
+            'username' => 'supervisor_tanpa_foto',
             'email' => 'supervisor-tanpa-foto@example.com',
             'password' => 'password123',
             'password_confirmation' => 'password123',
@@ -69,9 +69,30 @@ class SupervisorUmumInspectorApiTest extends TestCase
             ->assertJsonPath('user.perusahaan.foto_instansi_url', null);
 
         $this->assertDatabaseHas('users', [
-            'username' => 'supervisor-tanpa-foto',
+            'username' => 'supervisor_tanpa_foto',
             'foto_instansi' => null,
         ]);
+    }
+
+    public function test_usernames_must_be_usable_for_mobile_login(): void
+    {
+        $this->postJson('/api/register', [
+            'nama_instansi' => 'Dinas Pemadam',
+            'lokasi_instansi' => 'Bandung',
+            'username' => 'pakai-strip',
+            'email' => 'strip@example.com',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+        ])->assertUnprocessable()->assertJsonValidationErrors('username');
+
+        $this->actingAs($this->createSupervisor('supervisor_strip'), 'sanctum');
+        $this->postJson('/api/supervisor-umum/inspektor', [
+            'username' => 'inspektor strip',
+            'email' => 'inspektor-strip@example.com',
+            'no_hp' => '0812',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+        ])->assertUnprocessable()->assertJsonValidationErrors('username');
     }
 
     public function test_supervisor_umum_can_create_update_list_and_delete_owned_inspectors(): void
@@ -80,7 +101,7 @@ class SupervisorUmumInspectorApiTest extends TestCase
         $this->actingAs($supervisor, 'sanctum');
 
         $createResponse = $this->postJson('/api/supervisor-umum/inspektor', [
-            'username' => 'inspektor-satu',
+            'username' => 'inspektor_satu',
             'email' => 'inspektor@example.com',
             'no_hp' => '+628123456789',
             'password' => 'password123',

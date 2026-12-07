@@ -16,7 +16,7 @@ class RegisterController extends Controller
     public function register(Request $request): JsonResponse
     {
         $validated = $request->validate(PerusahaanController::rules() + [
-            'username' => ['required', 'string', 'max:255', 'unique:users,username'],
+            'username' => ['required', ...User::USERNAME_RULES, 'unique:users,username'],
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', 'min:6', 'confirmed'],
         ]);

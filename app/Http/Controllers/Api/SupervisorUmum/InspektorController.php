@@ -66,7 +66,7 @@ class InspektorController extends Controller
         $isi = $inspector ? ['sometimes', 'required'] : ['required'];
 
         return [
-            'username' => [...$isi, 'string', 'max:255', Rule::unique('users', 'username')->ignore($inspector?->id)],
+            'username' => [...$isi, ...User::USERNAME_RULES, Rule::unique('users', 'username')->ignore($inspector?->id)],
             'email' => [...$isi, 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($inspector?->id)],
             'no_hp' => [...$isi, 'string', 'max:20'],
             'password' => [...$isi, 'string', 'min:8', 'confirmed'],

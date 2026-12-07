@@ -20,6 +20,9 @@ class User extends Authenticatable
     /** Role yang boleh login ke web internal PT TSA. */
     public const WEB_ROLES = ['supervisor', 'staff_gudang'];
 
+    /** Aturan username akun mobile; sama dengan validasi login di aplikasi. */
+    public const USERNAME_RULES = ['string', 'min:3', 'max:255', 'regex:/^[A-Za-z0-9_]+$/'];
+
     /** Role yang boleh login ke aplikasi mobile. */
     public const MOBILE_ROLES = [self::SUPERVISOR_UMUM, self::INSPEKTOR];
 
