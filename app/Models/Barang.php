@@ -2,23 +2,35 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Model;
+use App\Models\Concerns\MilikPerusahaan;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Barang extends Model
 {
-    use HasFactory;
+    use HasFactory, MilikPerusahaan;
+
+    /** Kategori barang yang bisa diinspeksi lewat aplikasi mobile. */
+    public const KATEGORI_INSPEKSI = ['APAR', 'HYDRANT'];
+
+    /** Nilai kondisi yang dihitung "baik" di ringkasan dashboard. */
+    public const KONDISI_BAIK = ['baik', 'bagus', 'oke', 'good'];
 
     protected $table = 'barangs';
 
     protected $primaryKey = 'id_barang';
+
     public $incrementing = false;
+
     protected $keyType = 'string';
 
     protected $fillable = [
         'id_barang',
-        'created_by_id', 
+        'created_by_id',
         'created_by_role',
+        'supervisor_umum_id',
         'nama_barang',
         'slug',
         'short_description',
@@ -42,6 +54,7 @@ class Barang extends Model
         'panjang',
         'lebar',
         'tinggi',
+        'lokasi',
         'merek_barang',
     ];
 
@@ -52,8 +65,25 @@ class Barang extends Model
         'berat_barang' => 'decimal:2',
     ];
 
-    public function qrCodes()
+    public function qrCodes(): HasMany
     {
         return $this->hasMany(QrCode::class, 'id_barang', 'id_barang');
+    }
+
+    public function qrCode(): HasOne
+    {
+        return $this->hasOne(QrCode::class, 'id_barang', 'id_barang');
+    }
+
+    public function laporan(): HasMany
+    {
+        return $this->hasMany(LaporanAPK::class, 'id_barang', 'id_barang');
+    }
+
+    public function laporanTerakhir(): HasOne
+    {
+        return $this->hasOne(LaporanAPK::class, 'id_barang', 'id_barang')
+            ->orderByDesc('tanggal_inspeksi')
+            ->orderByDesc('created_at');
     }
 }

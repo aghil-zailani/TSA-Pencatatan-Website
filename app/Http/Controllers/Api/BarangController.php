@@ -4,303 +4,145 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Barang;
-use App\Models\LaporanAPK;
 use App\Models\QrCode;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Collection;
 
+/** Data barang perusahaan untuk dashboard, inventaris, dan scan QR. */
 class BarangController extends Controller
 {
-    public function index()
+    /** Bulan antar inspeksi sebelum barang wajib diinspeksi lagi. */
+    private const INTERVAL_INSPEKSI_BULAN = 6;
+
+    /** Inventaris: setiap QR APAR/HYDRANT beserta barangnya. */
+    public function index(): JsonResponse
     {
-        $user = Auth::user();
-
-        if ($user->role !== 'inspektor') {
-            return response()->json([
-                'message' => 'Anda tidak memiliki akses ke inventory.',
-            ], 403);
-        }
-
-        $inventory = DB::table('qr_codes')
-            ->join('barangs', 'qr_codes.id_barang', '=', 'barangs.id_barang')
-            ->select(
+        $inventory = Barang::query()
+            ->join('qr_codes', 'qr_codes.id_barang', '=', 'barangs.id_barang')
+            ->whereIn('barangs.tipe_barang_kategori', Barang::KATEGORI_INSPEKSI)
+            ->orderBy('barangs.tipe_barang_kategori')
+            ->orderBy('barangs.nama_barang')
+            ->get([
                 'qr_codes.id_qr_code',
                 'qr_codes.nomor_identifikasi',
                 'qr_codes.qr_code_path',
                 'qr_codes.tanggal_pembuatan',
-
                 'barangs.id_barang',
                 'barangs.nama_barang',
+                'barangs.tipe_barang',
                 'barangs.tipe_barang_kategori',
                 'barangs.kondisi',
                 'barangs.lokasi',
                 'barangs.merek_barang',
                 'barangs.ukuran_barang',
-                'barangs.status'
-            )
-            ->whereIn('barangs.tipe_barang_kategori', ['APAR', 'HYDRANT'])
-            ->orderBy('barangs.tipe_barang_kategori')
-            ->orderBy('barangs.nama_barang')
-            ->get();
+                'barangs.berat_barang',
+                'barangs.status',
+            ])
+            ->each(fn ($item) => $item->qr_code_url = storage_url($item->qr_code_path));
 
-        return response()->json([
-            'message' => 'List inventory (QR based)',
-            'data' => $inventory,
-        ], 200);
+        return response()->json(['message' => 'List inventory (QR based)', 'data' => $inventory]);
     }
 
-    public function ringkasan(Request $request)
+    /** Ringkasan dashboard: jumlah QR berkondisi baik / perlu cek per kategori. */
+    public function ringkasan(Request $request): JsonResponse
     {
-        try {
-            $user = Auth::user();
-            if (! $user) {
-                return response()->json(['error' => 'User not authenticated'], 401);
-            }
+        $barang = QrCode::with('barang:id_barang,tipe_barang_kategori,kondisi')->get()->pluck('barang')->filter();
 
-            $kondisiBaik = ['baik', 'bagus', 'oke', 'good', 'Baik', 'Bagus', 'Oke', 'Good'];
+        $hitung = function (Collection $items): array {
+            $baik = $items->filter(fn ($b) => in_array(strtolower((string) $b->kondisi), Barang::KONDISI_BAIK, true))->count();
 
-            $total = QrCode::count();
-            $baik = QrCode::join('barangs', 'qr_codes.id_barang', '=', 'barangs.id_barang')
-                ->whereIn('barangs.kondisi', $kondisiBaik)
-                ->count();
+            return ['total' => $items->count(), 'baik' => $baik, 'perlu_cek' => $items->count() - $baik];
+        };
 
-            $perluCek = $total - $baik;
+        $perKategori = fn (string $kategori) => $hitung(
+            $barang->filter(fn ($b) => strtoupper((string) $b->tipe_barang_kategori) === $kategori)
+        );
 
-            $aparTotal = QrCode::join('barangs', 'qr_codes.id_barang', '=', 'barangs.id_barang')
-                ->where('barangs.tipe_barang_kategori', 'apar')
-                ->count();
-
-            $aparBaik = QrCode::join('barangs', 'qr_codes.id_barang', '=', 'barangs.id_barang')
-                ->where('barangs.tipe_barang_kategori', 'apar')
-                ->whereIn('barangs.kondisi', $kondisiBaik)
-                ->count();
-
-            $hydrantTotal = QrCode::join('barangs', 'qr_codes.id_barang', '=', 'barangs.id_barang')
-                ->where('barangs.tipe_barang_kategori', 'hydrant')
-                ->count();
-
-            $hydrantBaik = QrCode::join('barangs', 'qr_codes.id_barang', '=', 'barangs.id_barang')
-                ->where('barangs.tipe_barang_kategori', 'hydrant')
-                ->whereIn('barangs.kondisi', $kondisiBaik)
-                ->count();
-
-            return response()->json([
-                'total' => $total,
-                'baik' => $baik,
-                'perlu_cek' => $perluCek,
-
-                'apar' => [
-                    'total' => $aparTotal,
-                    'baik' => $aparBaik,
-                    'perlu_cek' => $aparTotal - $aparBaik,
-                ],
-
-                'hydrant' => [
-                    'total' => $hydrantTotal,
-                    'baik' => $hydrantBaik,
-                    'perlu_cek' => $hydrantTotal - $hydrantBaik,
-                ],
-
-                'user_role' => $user->role,
-            ], 200);
-
-        } catch (\Exception $e) {
-            return response()->json([
-                'error' => 'Internal server error',
-                'message' => $e->getMessage(),
-            ], 500);
-        }
+        return response()->json($hitung($barang) + [
+            'apar' => $perKategori('APAR'),
+            'hydrant' => $perKategori('HYDRANT'),
+            'user_role' => $request->user()->role,
+        ]);
     }
 
-    public function showByQrCode(Request $request, $qrCodeData)
+    /** Hasil scan QR oleh inspektor: data barang dan apakah sudah waktunya inspeksi. */
+    public function scan(string $qr): JsonResponse
     {
-        Log::info("🔍 RAW Scan QR: $qrCodeData");
+        $qrCode = QrCode::with('barang')->nomor($qr)->first();
 
-        // ===== Extract Nomor Identifikasi =====
-        $nomorIdentifikasi = null;
-
-        foreach (explode("\n", $qrCodeData) as $line) {
-            if (stripos($line, 'nomor identifikasi') !== false) {
-                $parts = explode(':', $line);
-                $nomorIdentifikasi = trim(end($parts));
-                break;
-            }
+        if (! $qrCode?->barang) {
+            return response()->json(['status' => 'not_recognized', 'message' => 'QR Code atau barang tidak dikenali.'], 404);
         }
 
-        if (! $nomorIdentifikasi) {
-            $nomorIdentifikasi = trim($qrCodeData);
-        }
-
-        $nomorIdentifikasi = strtoupper(preg_replace('/\s+/', '', $nomorIdentifikasi));
-        Log::info("✅ CLEAN QR ID: $nomorIdentifikasi");
-
-        // ===== Ambil QR + Barang =====
-        $qrCode = QrCode::with('barang')
-            ->where('nomor_identifikasi', $nomorIdentifikasi)
-            ->first();
-
-        if (! $qrCode || ! $qrCode->barang) {
-            return response()->json([
-                'status' => 'not_recognized',
-                'message' => 'QR Code atau barang tidak dikenali.',
-            ], 404);
+        if (! in_array($qrCode->kategori(), Barang::KATEGORI_INSPEKSI, true)) {
+            return response()->json(['status' => 'invalid_type', 'message' => 'Barang bukan APAR atau HYDRANT.'], 400);
         }
 
         $barang = $qrCode->barang;
 
-        // ===== Validasi kategori =====
-        if (! in_array(strtoupper($barang->tipe_barang_kategori), ['APAR', 'HYDRANT'])) {
-            return response()->json([
-                'status' => 'invalid_type',
-                'message' => 'Barang bukan APAR atau HYDRANT.',
-            ], 400);
-        }
-
-        // ===== Ambil inspeksi terakhir =====
-        $laporan = LaporanAPK::where('id_barang', $barang->id_barang)
-            ->orderBy('tanggal_inspeksi', 'desc')
-            ->orderBy('created_at', 'desc')
-            ->first();
-
-        $inspectionStatus = [
-            'is_due' => true,
-            'status_text' => 'Siap inspeksi',
-            'last_inspection' => null,
-            'next_inspection' => null,
-        ];
-
-        if ($laporan) {
-            $lastDate = \Carbon\Carbon::parse($laporan->tanggal_inspeksi);
-            $nextDate = $lastDate->copy()->addMonths(6); // contoh 1 bulan
-
-            $inspectionStatus = [
-                'is_due' => now()->gte($nextDate),
-                'status_text' => now()->gte($nextDate)
-                    ? 'Sudah waktunya inspeksi'
-                    : 'Belum waktunya inspeksi',
-                'last_inspection' => $lastDate->format('d-m-Y'),
-                'next_inspection' => $nextDate->format('d-m-Y'),
-            ];
-        }
-
-        // ===== Response =====
         return response()->json([
             'status' => 'valid',
             'message' => 'Barang valid',
             'data' => [
                 'id_barang' => $barang->id_barang,
                 'nama_barang' => $barang->nama_barang,
-                'tipe_barang_kategori' => $barang->tipe_barang_kategori,
+                'tipe_barang_kategori' => $barang->tipe_barang_kategori ?? $qrCode->kategori(),
                 'kondisi' => $barang->kondisi,
-                'lokasi_barang' => $barang->lokasi_barang ?? null,
+                'lokasi_barang' => $barang->lokasi,
                 'qr_code' => $qrCode->nomor_identifikasi,
-                'inspection_status' => $inspectionStatus,
+                'inspection_status' => $this->statusInspeksi($barang),
             ],
-        ], 200);
-    }
-
-    public function store(Request $request)
-    {
-
-        $validatedData = $request->validate([
-            'nama_barang' => 'required|string|max:255',
-            'jumlah_barang' => 'required|integer|min:0',
-            'tipe_barang' => 'required|string',
-            'satuan' => 'required|string',
-            'kondisi' => 'required|string',
-            'berat_barang' => 'nullable|numeric',
-            'merek_barang' => 'nullable|string',
-            'ukuran_barang' => 'nullable|string',
-        ]);
-
-        $barang = Barang::create($validatedData);
-
-        return response()->json([
-            'message' => 'Barang berhasil disimpan!',
-            'data' => $barang,
-        ], 201);
-    }
-
-    public function show($id)
-    {
-        $barang = Barang::with([
-            'laporanTerakhir.user:id,username',
-        ])->findOrFail($id);
-
-        $laporan = $barang->laporanTerakhir;
-
-        return response()->json([
-            'message' => 'Detail barang',
-            'data' => $barang,
         ]);
     }
 
-    public function detailByQr($qrCode)
+    /** Detail barang beserta laporan inspeksi terakhirnya. */
+    public function detail(string $qr): JsonResponse
     {
-        $qr = \DB::table('qr_codes')
-            ->where('nomor_identifikasi', $qrCode)
-            ->first();
+        $qrCode = QrCode::with('barang.laporanTerakhir')->nomor($qr)->first();
 
-        if (! $qr) {
-            return response()->json([
-                'message' => 'QR Code tidak ditemukan',
-            ], 404);
+        if (! $qrCode?->barang) {
+            return response()->json(['message' => 'QR Code tidak ditemukan'], 404);
         }
 
-        $barang = \DB::table('barangs')
-            ->where('id_barang', $qr->id_barang)
-            ->first();
-
-        if (! $barang) {
-            return response()->json([
-                'message' => 'Barang tidak ditemukan',
-            ], 404);
-        }
-
-        // 3. Ambil laporan terakhir
-        $lastInspection = \DB::table('laporan_apk as l')
-            ->leftJoin('users as u', 'u.id', '=', 'l.id_user')
-            ->where('l.id_barang', $barang->id_barang)
-            ->orderByDesc('l.tanggal_inspeksi')
-            ->select(
-                'l.tanggal_inspeksi',
-                'l.kondisi_fisik',
-                'l.status',
-                'l.foto',
-                'l.lokasi_alat',
-                'l.tindakan',
-                'u.username',
-                'l.selang',
-                'l.pressure_gauge',
-                'l.safety_pin'
-            )
-            ->first();
+        $barang = $qrCode->barang;
 
         return response()->json([
             'message' => 'Detail barang',
             'data' => [
                 'id_barang' => $barang->id_barang,
-                'qr_code' => $qr->nomor_identifikasi,
+                'qr_code' => $qrCode->nomor_identifikasi,
+                'qr_code_url' => storage_url($qrCode->qr_code_path),
                 'nama_barang' => $barang->nama_barang,
                 'tipe_barang' => $barang->tipe_barang,
                 'tipe_barang_kategori' => $barang->tipe_barang_kategori,
                 'kondisi' => $barang->kondisi,
-
-                'laporan_terakhir' => $lastInspection ? [
-                    'tanggal_inspeksi' => $lastInspection->tanggal_inspeksi,
-                    'kondisi_fisik' => $lastInspection->kondisi_fisik,
-                    'status' => $lastInspection->status,
-                    'foto' => $lastInspection->foto,
-                    'lokasi_alat' => $lastInspection->lokasi_alat,
-                    'tindakan' => $lastInspection->tindakan,
-                    'username' => $lastInspection->username,
-                    'selang' => $lastInspection->selang,
-                    'pressure_gauge' => $lastInspection->pressure_gauge,
-                    'safety_pin' => $lastInspection->safety_pin,
-                ] : null,
+                'lokasi' => $barang->lokasi,
+                'merek_barang' => $barang->merek_barang,
+                'ukuran_barang' => $barang->ukuran_barang,
+                'berat_barang' => $barang->berat_barang,
+                'inspection_status' => $this->statusInspeksi($barang),
+                'laporan_terakhir' => $barang->laporanTerakhir?->toApiArray(),
             ],
         ]);
+    }
+
+    private function statusInspeksi(Barang $barang): array
+    {
+        $terakhir = $barang->laporanTerakhir?->tanggal_inspeksi;
+
+        if (! $terakhir) {
+            return ['is_due' => true, 'status_text' => 'Siap inspeksi', 'last_inspection' => null, 'next_inspection' => null];
+        }
+
+        $berikutnya = $terakhir->copy()->addMonths(self::INTERVAL_INSPEKSI_BULAN);
+        $jatuhTempo = now()->gte($berikutnya);
+
+        return [
+            'is_due' => $jatuhTempo,
+            'status_text' => $jatuhTempo ? 'Sudah waktunya inspeksi' : 'Belum waktunya inspeksi',
+            'last_inspection' => $terakhir->format('d-m-Y'),
+            'next_inspection' => $berikutnya->format('d-m-Y'),
+        ];
     }
 }

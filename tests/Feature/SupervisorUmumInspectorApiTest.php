@@ -21,55 +21,41 @@ class SupervisorUmumInspectorApiTest extends TestCase
         $response = $this->post('/api/register', [
             'nama_instansi' => 'Dinas Pemadam',
             'lokasi_instansi' => 'Bandung',
+            'nama_kontak' => 'Siti Aminah',
+            'no_hp' => '08123456789',
             'username' => 'supervisor-baru',
             'email' => 'supervisor@example.com',
             'password' => 'password123',
             'password_confirmation' => 'password123',
             'foto_instansi' => UploadedFile::fake()->image('logo.png'),
-            'inspektors' => [
-                ['nama' => 'Siti Aminah'],
-                ['nama' => 'Budi Santoso'],
-            ],
             'role' => 'supervisor',
         ]);
 
         $response->assertCreated()
             ->assertJsonPath('user.role', 'supervisor_umum')
-            ->assertJsonPath('user.nama_instansi', 'Dinas Pemadam')
-            ->assertJsonPath('user.lokasi_instansi', 'Bandung')
-            ->assertJsonCount(2, 'user.inspektors')
-            ->assertJsonStructure(['access_token', 'token_type']);
+            ->assertJsonPath('user.perusahaan.nama_instansi', 'Dinas Pemadam')
+            ->assertJsonPath('user.perusahaan.lokasi_instansi', 'Bandung')
+            ->assertJsonPath('user.perusahaan.nama_kontak', 'Siti Aminah')
+            ->assertJsonPath('user.perusahaan.no_hp', '08123456789')
+            ->assertJsonStructure(['access_token', 'token_type', 'user' => ['perusahaan' => ['foto_instansi_url']]]);
 
         $photoPath = User::where('username', 'supervisor-baru')->value('foto_instansi');
         $this->assertNotEmpty($photoPath);
         Storage::disk('public')->assertExists($photoPath);
 
-        $supervisorId = User::where('username', 'supervisor-baru')->value('id');
         $this->assertDatabaseHas('users', [
             'username' => 'supervisor-baru',
             'role' => 'supervisor_umum',
             'nama_instansi' => 'Dinas Pemadam',
             'lokasi_instansi' => 'Bandung',
+            'nama_kontak' => 'Siti Aminah',
             'foto_instansi' => $photoPath,
-        ]);
-        $this->assertDatabaseHas('inspektors', [
-            'id_supervisor' => $supervisorId,
-            'nama' => 'Siti Aminah',
-        ]);
-        $this->assertDatabaseHas('inspektors', [
-            'id_supervisor' => $supervisorId,
-            'nama' => 'Budi Santoso',
         ]);
         $this->assertFalse(Schema::hasColumn('users', 'password_confirmation'));
         $this->assertTrue(Hash::check('password123', User::where('username', 'supervisor-baru')->value('password')));
-
-        User::findOrFail($supervisorId)->delete();
-        $this->assertDatabaseMissing('inspektors', [
-            'id_supervisor' => $supervisorId,
-        ]);
     }
 
-    public function test_registration_without_optional_photo_or_inspectors_is_supported(): void
+    public function test_registration_without_optional_photo_is_supported(): void
     {
         $this->postJson('/api/register', [
             'nama_instansi' => 'Dinas Pemadam',
@@ -79,8 +65,8 @@ class SupervisorUmumInspectorApiTest extends TestCase
             'password' => 'password123',
             'password_confirmation' => 'password123',
         ])->assertCreated()
-            ->assertJsonPath('user.foto_instansi', null)
-            ->assertJsonCount(0, 'user.inspektors');
+            ->assertJsonPath('user.perusahaan.foto_instansi', null)
+            ->assertJsonPath('user.perusahaan.foto_instansi_url', null);
 
         $this->assertDatabaseHas('users', [
             'username' => 'supervisor-tanpa-foto',
