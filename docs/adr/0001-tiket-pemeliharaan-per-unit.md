@@ -1,6 +1,6 @@
 # 0001. Tiket pemeliharaan per unit, dikerjakan Mandiri atau oleh TSA
 
-Status: Diterima (2026-12-08)
+Status: Diterima (2026-12-08). Aturan pengubahan pengerjaan Mandiri/TSA digantikan oleh [0002](0002-penarikan-tiket-tsa-butuh-persetujuan.md).
 
 ## Context
 
