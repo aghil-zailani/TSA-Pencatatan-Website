@@ -498,10 +498,13 @@ Tiket isi ulang, ganti, atau perbaikan per unit. Satu unit hanya punya satu tike
 | GET | `/supervisor-umum/pemeliharaan?status=terbuka\|selesai` | Daftar tiket perusahaan |
 | POST | `/supervisor-umum/pemeliharaan` | Ajukan tiket manual: `qr_code`, `jenis` (`Isi Ulang`, `Ganti`, `Perbaikan`), `pengerjaan`, `catatan` opsional |
 | GET | `/supervisor-umum/pemeliharaan/{id}` | Detail tiket |
-| PUT | `/supervisor-umum/pemeliharaan/{id}/pengerjaan` | Ganti `pengerjaan` selama status `Menunggu TSA`, `Dijadwalkan`, atau `Dikerjakan mandiri` |
+| PUT | `/supervisor-umum/pemeliharaan/{id}/pengerjaan` | Ganti `pengerjaan` langsung: `Mandiri` → `TSA` dari status `Dikerjakan mandiri` dengan `alasan` wajib (max 500), atau `TSA` → `Mandiri` selama `Menunggu TSA`. Status `Dijadwalkan` ditolak 422; pakai `/batal` |
+| POST | `/supervisor-umum/pemeliharaan/{id}/batal` | `alasan` wajib. Minta TSA membatalkan tiket `Dijadwalkan` agar dikerjakan mandiri. Supervisor TSA menyetujui (tiket pindah ke `Dikerjakan mandiri`) atau menolak dengan catatan di web; selama menunggu, TSA tidak bisa memulai tiket |
 | POST | `/supervisor-umum/pemeliharaan/{id}/selesai` | Multipart, hanya tiket `Dikerjakan mandiri`: `foto` (wajib), `catatan`, `tanggal_isi_ulang` dan `tanggal_kedaluwarsa` (wajib untuk Isi Ulang; kedaluwarsa setelah tanggal isi ulang) |
 | POST | `/supervisor-umum/pemeliharaan/{id}/konfirmasi` | Terima hasil TSA (status `Menunggu konfirmasi`) |
 | POST | `/supervisor-umum/pemeliharaan/{id}/komplain` | `alasan` wajib; tiket kembali `Dikerjakan` |
+
+Respons tiket berisi `bisa_ubah_pengerjaan`, `bisa_ajukan_pembatalan`, `alasan_ke_tsa`, `permintaan_batal`, `permintaan_batal_at`, dan `catatan_tolak_batal`.
 
 Tiket selesai mengubah kondisi unit menjadi `baik` dan menyimpan tanggal isi ulang/kedaluwarsa di unitnya. Tiket jalur TSA dikerjakan supervisor TSA di halaman web `/supervisor/tiket-pemeliharaan`.
 

@@ -65,6 +65,10 @@ class TiketPemeliharaanController extends Controller
             return back()->with('error', "Tiket {$tiket->nomor} tidak bisa dimulai.");
         }
 
+        if ($tiket->menungguPembatalan()) {
+            return back()->with('error', "Klien meminta tiket {$tiket->nomor} dibatalkan. Setujui atau tolak dulu.");
+        }
+
         $tiket->mulai();
 
         return back()->with('success', "Tiket {$tiket->nomor} mulai dikerjakan.");
@@ -82,6 +86,34 @@ class TiketPemeliharaanController extends Controller
         $tiket->catatHasil($data, $request->file('foto'), $request->user());
 
         return back()->with('success', "Tiket {$tiket->nomor} selesai, menunggu konfirmasi klien.");
+    }
+
+    /** Klien jadi mengerjakan sendiri; tiket pindah ke jalur Mandiri dan hilang dari daftar TSA. */
+    public function setujuiBatal(int $id): RedirectResponse
+    {
+        $tiket = $this->cari($id);
+
+        if (! $tiket->menungguPembatalan()) {
+            return back()->with('error', "Tiket {$tiket->nomor} tidak punya permintaan pembatalan.");
+        }
+
+        $tiket->setujuiPembatalan();
+
+        return back()->with('success', "Pembatalan {$tiket->nomor} disetujui. Klien mengerjakan mandiri.");
+    }
+
+    public function tolakBatal(Request $request, int $id): RedirectResponse
+    {
+        $tiket = $this->cari($id);
+        $data = $request->validate(['catatan' => 'required|string|max:500']);
+
+        if (! $tiket->menungguPembatalan()) {
+            return back()->with('error', "Tiket {$tiket->nomor} tidak punya permintaan pembatalan.");
+        }
+
+        $tiket->tolakPembatalan($data['catatan']);
+
+        return back()->with('success', "Pembatalan {$tiket->nomor} ditolak. Tiket tetap dikerjakan TSA.");
     }
 
     /** Tiket jalur TSA dari semua perusahaan, beserta barang dan perusahaannya. */

@@ -63,6 +63,8 @@ Route::middleware(['auth', 'single-session'])->prefix('supervisor')->name('super
         Route::post('/tiket-pemeliharaan/{id}/jadwal', [TiketPemeliharaanController::class, 'jadwal'])->name('tiket.jadwal');
         Route::post('/tiket-pemeliharaan/{id}/mulai', [TiketPemeliharaanController::class, 'mulai'])->name('tiket.mulai');
         Route::post('/tiket-pemeliharaan/{id}/selesai', [TiketPemeliharaanController::class, 'selesai'])->name('tiket.selesai');
+        Route::post('/tiket-pemeliharaan/{id}/setujui-batal', [TiketPemeliharaanController::class, 'setujuiBatal'])->name('tiket.setujui-batal');
+        Route::post('/tiket-pemeliharaan/{id}/tolak-batal', [TiketPemeliharaanController::class, 'tolakBatal'])->name('tiket.tolak-batal');
     });
 
     Route::get('/riwayat', [SupervisorDashboardController::class, 'riwayat'])->name('riwayat');

@@ -55,8 +55,13 @@ class TiketPemeliharaan extends Model
 
     public const SELESAI = 'Selesai';
 
-    /** Status saat pengerjaan belum dimulai TSA, jadi Mandiri/TSA masih bisa diubah. */
-    public const BISA_UBAH_PENGERJAAN = [self::MENUNGGU_TSA, self::DIJADWALKAN, self::DIKERJAKAN_MANDIRI];
+    /**
+     * Status yang pengerjaannya bisa langsung diubah supervisor umum:
+     * Mandiri ke TSA (dengan alasan), atau TSA ke Mandiri selama TSA belum
+     * menjadwalkan. Tiket yang sudah dijadwalkan hanya bisa ditarik lewat
+     * permintaan pembatalan yang disetujui TSA.
+     */
+    public const BISA_UBAH_PENGERJAAN = [self::MENUNGGU_TSA, self::DIKERJAKAN_MANDIRI];
 
     public const STATUS_UNIT_AKTIF = 'Aktif';
 
@@ -68,12 +73,13 @@ class TiketPemeliharaan extends Model
 
     protected $fillable = [
         'nomor', 'id_qr', 'id_barang', 'id_laporan', 'jenis', 'pengerjaan', 'status', 'catatan_laporan',
-        'tanggal_jadwal', 'tanggal_mulai', 'tanggal_selesai', 'tanggal_isi_ulang', 'tanggal_kedaluwarsa',
+        'alasan_ke_tsa', 'permintaan_batal', 'permintaan_batal_at', 'catatan_tolak_batal', 'tanggal_jadwal', 'tanggal_mulai', 'tanggal_selesai', 'tanggal_isi_ulang', 'tanggal_kedaluwarsa',
         'foto_bukti', 'catatan_selesai', 'catatan_komplain', 'dibuat_oleh_id', 'diselesaikan_oleh_id',
     ];
 
     protected $casts = [
         'tanggal_jadwal' => 'date',
+        'permintaan_batal_at' => 'datetime',
         'tanggal_mulai' => 'datetime',
         'tanggal_selesai' => 'datetime',
         'tanggal_isi_ulang' => 'date',
@@ -135,14 +141,57 @@ class TiketPemeliharaan extends Model
         });
     }
 
-    /** Ganti jalur pengerjaan selama TSA belum mulai mengerjakan. */
-    public function ubahPengerjaan(string $pengerjaan): void
+    /**
+     * Ganti jalur pengerjaan. Ke TSA menyimpan alasan supervisor umum
+     * (mis. isi ulang mandiri tidak aman); ke Mandiri membersihkan jadwal
+     * dan permintaan pembatalan.
+     */
+    public function ubahPengerjaan(string $pengerjaan, ?string $alasan = null): void
     {
+        $keMandiri = $pengerjaan === self::MANDIRI;
+
         $this->update([
             'pengerjaan' => $pengerjaan,
-            'status' => $pengerjaan === self::MANDIRI ? self::DIKERJAKAN_MANDIRI : self::MENUNGGU_TSA,
+            'status' => $keMandiri ? self::DIKERJAKAN_MANDIRI : self::MENUNGGU_TSA,
             'tanggal_jadwal' => null,
+            'alasan_ke_tsa' => $keMandiri ? null : $alasan,
+            'permintaan_batal' => null,
+            'permintaan_batal_at' => null,
+            'catatan_tolak_batal' => null,
         ]);
+    }
+
+    public function menungguPembatalan(): bool
+    {
+        return $this->permintaan_batal_at !== null;
+    }
+
+    /** Supervisor umum minta tiket TSA yang sudah dijadwalkan dikerjakan mandiri. */
+    public function ajukanPembatalan(string $alasan): void
+    {
+        $this->update([
+            'permintaan_batal' => $alasan,
+            'permintaan_batal_at' => now(),
+            'catatan_tolak_batal' => null,
+        ]);
+    }
+
+    /** TSA menyetujui pembatalan: tiket pindah ke jalur Mandiri. */
+    public function setujuiPembatalan(): void
+    {
+        $this->ubahPengerjaan(self::MANDIRI);
+        $this->beriTahu('Pembatalan Disetujui TSA ✅', "TSA menyetujui {$this->jenis} unit {$this->id_qr} dikerjakan mandiri.", 'success');
+    }
+
+    /** TSA menolak pembatalan: tiket tetap dikerjakan TSA sesuai jadwal. */
+    public function tolakPembatalan(string $catatan): void
+    {
+        $this->update([
+            'permintaan_batal' => null,
+            'permintaan_batal_at' => null,
+            'catatan_tolak_batal' => $catatan,
+        ]);
+        $this->beriTahu('Pembatalan Ditolak TSA', "TSA tetap mengerjakan {$this->jenis} unit {$this->id_qr}: {$catatan}", 'warning');
     }
 
     /**
@@ -275,6 +324,11 @@ class TiketPemeliharaan extends Model
             'jenis' => $this->jenis,
             'pengerjaan' => $this->pengerjaan,
             'bisa_ubah_pengerjaan' => in_array($this->status, self::BISA_UBAH_PENGERJAAN, true),
+            'bisa_ajukan_pembatalan' => $this->status === self::DIJADWALKAN && ! $this->menungguPembatalan(),
+            'alasan_ke_tsa' => $this->alasan_ke_tsa,
+            'permintaan_batal' => $this->permintaan_batal,
+            'permintaan_batal_at' => $this->permintaan_batal_at?->format('d-m-Y'),
+            'catatan_tolak_batal' => $this->catatan_tolak_batal,
             'qr_code' => $this->id_qr,
             'id_barang' => $this->id_barang,
             'nama_barang' => $barang?->nama_barang,

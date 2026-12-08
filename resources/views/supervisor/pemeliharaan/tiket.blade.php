@@ -109,6 +109,9 @@
                                             <td class="text-center">{{ $t->jenis }}</td>
                                             <td class="text-center">
                                                 <span class="badge {{ $warnaStatus[$t->status] ?? 'bg-secondary' }}">{{ $t->status }}</span>
+                                                @if ($t->menungguPembatalan())
+                                                    <div><span class="badge bg-danger mt-1">Klien minta batal</span></div>
+                                                @endif
                                                 @if ($t->tanggal_jadwal)
                                                     <div class="small text-muted mt-1">Jadwal {{ $t->tanggal_jadwal->format('d M Y') }}</div>
                                                 @endif
@@ -117,6 +120,12 @@
                                                 @endif
                                             </td>
                                             <td class="small">
+                                                @if ($t->menungguPembatalan())
+                                                    <div class="text-danger"><strong>Alasan minta batal:</strong> {{ $t->permintaan_batal }}</div>
+                                                @endif
+                                                @if ($t->alasan_ke_tsa)
+                                                    <div><strong>Alasan diserahkan ke TSA:</strong> {{ $t->alasan_ke_tsa }}</div>
+                                                @endif
                                                 @if ($t->catatan_komplain)
                                                     <div class="text-danger"><strong>Komplain klien:</strong> {{ $t->catatan_komplain }}</div>
                                                 @endif
@@ -126,7 +135,20 @@
                                                 @endif
                                             </td>
                                             <td class="text-center text-nowrap">
-                                                @if (in_array($t->status, [Tiket::MENUNGGU_TSA, Tiket::DIJADWALKAN], true))
+                                                @if ($t->menungguPembatalan())
+                                                    <form method="POST" action="{{ route('supervisor.tiket.setujui-batal', $t->id) }}" class="d-inline"
+                                                        onsubmit="return confirm('Setujui klien mengerjakan {{ $t->nomor }} sendiri?')">
+                                                        @csrf
+                                                        <button type="submit" class="btn btn-sm btn-outline-success mb-1">
+                                                            <i class="bi bi-check-lg"></i> Setujui Batal
+                                                        </button>
+                                                    </form>
+                                                    <button type="button" class="btn btn-sm btn-outline-danger mb-1 btnTolakBatal"
+                                                        data-action="{{ route('supervisor.tiket.tolak-batal', $t->id) }}"
+                                                        data-nomor="{{ $t->nomor }}">
+                                                        <i class="bi bi-x-lg"></i> Tolak Batal
+                                                    </button>
+                                                @elseif (in_array($t->status, [Tiket::MENUNGGU_TSA, Tiket::DIJADWALKAN], true))
                                                     <button type="button" class="btn btn-sm btn-outline-primary mb-1 btnJadwal"
                                                         data-action="{{ route('supervisor.tiket.jadwal', $t->id) }}"
                                                         data-nomor="{{ $t->nomor }}"
@@ -186,6 +208,27 @@
         </div>
     </div>
 
+    <div class="modal fade" id="modalTolakBatal" tabindex="-1" aria-labelledby="modalTolakBatalLabel" aria-hidden="true">
+        <div class="modal-dialog">
+            <form method="POST" class="modal-content" id="formTolakBatal">
+                @csrf
+                <div class="modal-header">
+                    <h5 class="modal-title" id="modalTolakBatalLabel">Tolak Pembatalan</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body">
+                    <label for="catatanTolak" class="form-label">Alasan tetap dikerjakan TSA</label>
+                    <textarea class="form-control" id="catatanTolak" name="catatan" rows="3" maxlength="500" required></textarea>
+                    <div class="form-text">Alasan ini dikirim ke klien.</div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-danger">Tolak Pembatalan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <div class="modal fade" id="modalSelesai" tabindex="-1" aria-labelledby="modalSelesaiLabel" aria-hidden="true">
         <div class="modal-dialog">
             <form method="POST" enctype="multipart/form-data" class="modal-content" id="formSelesai">
@@ -229,6 +272,16 @@
                 form.querySelector('#modalJadwalLabel').textContent = 'Jadwalkan ' + tombol.dataset.nomor;
                 form.querySelector('#tanggal_jadwal').value = tombol.dataset.tanggal || '';
                 bootstrap.Modal.getOrCreateInstance(document.getElementById('modalJadwal')).show();
+            });
+        });
+
+        document.querySelectorAll('.btnTolakBatal').forEach(function (tombol) {
+            tombol.addEventListener('click', function () {
+                const form = document.getElementById('formTolakBatal');
+                form.reset();
+                form.action = tombol.dataset.action;
+                form.querySelector('#modalTolakBatalLabel').textContent = 'Tolak pembatalan ' + tombol.dataset.nomor;
+                bootstrap.Modal.getOrCreateInstance(document.getElementById('modalTolakBatal')).show();
             });
         });
 

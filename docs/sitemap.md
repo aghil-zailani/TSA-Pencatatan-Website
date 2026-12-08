@@ -47,6 +47,8 @@ Akses: role supervisor
   - /supervisor/tiket-pemeliharaan/{id}/jadwal
   - /supervisor/tiket-pemeliharaan/{id}/mulai
   - /supervisor/tiket-pemeliharaan/{id}/selesai
+  - /supervisor/tiket-pemeliharaan/{id}/setujui-batal
+  - /supervisor/tiket-pemeliharaan/{id}/tolak-batal
 - Riwayat
   - /supervisor/riwayat
   - /supervisor/riwayat-masuk/{reportId}

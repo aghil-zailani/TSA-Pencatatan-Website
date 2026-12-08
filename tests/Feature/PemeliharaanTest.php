@@ -165,13 +165,73 @@ class PemeliharaanTest extends TestCase
             'status' => 'Diterima', 'pengerjaan' => 'Mandiri',
         ])->json('tiket.id');
 
+        // Mandiri ke TSA wajib beralasan.
         $this->putJson("/api/supervisor-umum/pemeliharaan/{$id}/pengerjaan", ['pengerjaan' => 'TSA'])
-            ->assertOk()->assertJsonPath('data.status', 'Menunggu TSA')->assertJsonPath('data.bisa_ubah_pengerjaan', true);
+            ->assertUnprocessable()->assertJsonValidationErrors('alasan');
+        $this->putJson("/api/supervisor-umum/pemeliharaan/{$id}/pengerjaan", [
+            'pengerjaan' => 'TSA', 'alasan' => 'Tabung bocor, tidak aman diisi sendiri',
+        ])->assertOk()->assertJsonPath('data.status', 'Menunggu TSA')->assertJsonPath('data.bisa_ubah_pengerjaan', true)
+            ->assertJsonPath('data.alasan_ke_tsa', 'Tabung bocor, tidak aman diisi sendiri');
         $this->postJson("/api/supervisor-umum/pemeliharaan/{$id}/selesai")->assertUnprocessable();
 
         $this->assertSame(1, TiketPemeliharaan::count());
         $this->getJson('/api/supervisor-umum/pemeliharaan?status=terbuka')->assertJsonCount(1, 'data');
         $this->getJson('/api/supervisor-umum/pemeliharaan?status=selesai')->assertJsonCount(0, 'data');
+    }
+
+    public function test_scheduled_tsa_ticket_needs_tsa_approval_to_switch_to_mandiri(): void
+    {
+        $alpha = $this->perusahaan('alpha');
+        $insp = $this->inspektor('insp_alpha', $alpha);
+        $tsa = $this->user('spv_tsa', 'supervisor');
+        $this->barangApar('APAR-F', $alpha, unit: 1);
+        $laporan = $this->lapor($insp, 'APAR-F-001', 'Good', 'Isi Ulang');
+
+        $this->actingAs($alpha, 'sanctum');
+        $id = $this->postJson("/api/supervisor-umum/laporan/{$laporan->id_laporan_pemeliharaan}/validasi", [
+            'status' => 'Diterima', 'pengerjaan' => 'TSA',
+        ])->json('tiket.id');
+        $this->postJson("/api/supervisor-umum/pemeliharaan/{$id}/batal", ['alasan' => 'x'])->assertUnprocessable();
+
+        $this->sebagaiWeb($tsa);
+        $this->post("/supervisor/tiket-pemeliharaan/{$id}/jadwal", ['tanggal_jadwal' => now()->addDay()->toDateString()]);
+
+        // Setelah dijadwalkan, SU tidak bisa langsung pindah ke Mandiri.
+        $this->actingAs($alpha, 'sanctum');
+        $this->putJson("/api/supervisor-umum/pemeliharaan/{$id}/pengerjaan", ['pengerjaan' => 'Mandiri'])
+            ->assertUnprocessable()->assertJsonPath('message', 'TSA sudah menjadwalkan tiket ini. Ajukan pembatalan ke TSA.');
+        $this->getJson("/api/supervisor-umum/pemeliharaan/{$id}")
+            ->assertJsonPath('data.bisa_ubah_pengerjaan', false)->assertJsonPath('data.bisa_ajukan_pembatalan', true);
+        $this->postJson("/api/supervisor-umum/pemeliharaan/{$id}/batal", [])->assertJsonValidationErrors('alasan');
+        $this->postJson("/api/supervisor-umum/pemeliharaan/{$id}/batal", ['alasan' => 'Vendor lokal lebih cepat'])
+            ->assertOk()->assertJsonPath('data.permintaan_batal', 'Vendor lokal lebih cepat')
+            ->assertJsonPath('data.bisa_ajukan_pembatalan', false);
+        $this->postJson("/api/supervisor-umum/pemeliharaan/{$id}/batal", ['alasan' => 'lagi'])->assertUnprocessable();
+
+        // TSA harus menjawab dulu sebelum mulai; menolak butuh alasan.
+        $this->sebagaiWeb($tsa);
+        $this->get('/supervisor/tiket-pemeliharaan')->assertSee('Klien minta batal')->assertSee('Vendor lokal lebih cepat');
+        $this->post("/supervisor/tiket-pemeliharaan/{$id}/mulai")->assertSessionHas('error');
+        $this->post("/supervisor/tiket-pemeliharaan/{$id}/tolak-batal", [])->assertSessionHasErrors('catatan');
+        $this->post("/supervisor/tiket-pemeliharaan/{$id}/tolak-batal", ['catatan' => 'Teknisi sudah berangkat'])
+            ->assertSessionHas('success');
+
+        $this->actingAs($alpha, 'sanctum');
+        $this->getJson("/api/supervisor-umum/pemeliharaan/{$id}")
+            ->assertJsonPath('data.status', 'Dijadwalkan')->assertJsonPath('data.permintaan_batal', null)
+            ->assertJsonPath('data.catatan_tolak_batal', 'Teknisi sudah berangkat');
+        $this->postJson("/api/supervisor-umum/pemeliharaan/{$id}/batal", ['alasan' => 'Mohon dipertimbangkan lagi'])->assertOk();
+
+        // Disetujui: tiket pindah ke Mandiri dan hilang dari daftar TSA.
+        $this->sebagaiWeb($tsa);
+        $this->post("/supervisor/tiket-pemeliharaan/{$id}/setujui-batal")->assertSessionHas('success');
+        $this->get('/supervisor/tiket-pemeliharaan')->assertDontSee('APAR-F-001');
+
+        $this->actingAs($alpha, 'sanctum');
+        $this->getJson("/api/supervisor-umum/pemeliharaan/{$id}")
+            ->assertJsonPath('data.status', 'Dikerjakan mandiri')->assertJsonPath('data.pengerjaan', 'Mandiri')
+            ->assertJsonPath('data.tanggal_jadwal', null)->assertJsonPath('data.permintaan_batal', null);
+        $this->assertSame(1, Notifikasi::where('judul', 'like', 'Pembatalan Disetujui%')->count());
     }
 
     public function test_condition_is_kept_per_unit(): void

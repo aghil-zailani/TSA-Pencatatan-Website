@@ -65,18 +65,51 @@ class PemeliharaanController extends Controller
         ], 201);
     }
 
-    /** Ganti Mandiri/TSA selama TSA belum mulai mengerjakan. */
+    /**
+     * Ganti Mandiri ke TSA (alasan wajib), atau TSA ke Mandiri selama TSA
+     * belum menjadwalkan.
+     */
     public function pengerjaan(Request $request, TiketPemeliharaan $tiket): JsonResponse
     {
-        $validated = $request->validate(['pengerjaan' => ['required', Rule::in(TiketPemeliharaan::PENGERJAAN)]]);
+        $validated = $request->validate([
+            'pengerjaan' => ['required', Rule::in(TiketPemeliharaan::PENGERJAAN)],
+            'alasan' => ['nullable', 'string', 'max:500', Rule::requiredIf(
+                $request->input('pengerjaan') === TiketPemeliharaan::TSA && $tiket->pengerjaan === TiketPemeliharaan::MANDIRI,
+            )],
+        ]);
+
+        if ($tiket->status === TiketPemeliharaan::DIJADWALKAN) {
+            return response()->json(['message' => 'TSA sudah menjadwalkan tiket ini. Ajukan pembatalan ke TSA.'], 422);
+        }
 
         if (! in_array($tiket->status, TiketPemeliharaan::BISA_UBAH_PENGERJAAN, true)) {
             return response()->json(['message' => 'Pengerjaan tidak bisa diubah karena TSA sudah mulai mengerjakan.'], 422);
         }
 
-        $tiket->ubahPengerjaan($validated['pengerjaan']);
+        $tiket->ubahPengerjaan($validated['pengerjaan'], $validated['alasan'] ?? null);
 
-        return $this->berhasil('Pengerjaan diubah.', $tiket);
+        return $this->berhasil(
+            $validated['pengerjaan'] === TiketPemeliharaan::TSA ? 'Tiket diserahkan ke TSA.' : 'Tiket dikerjakan mandiri.',
+            $tiket,
+        );
+    }
+
+    /** Minta TSA membatalkan tiket yang sudah dijadwalkan agar dikerjakan mandiri. */
+    public function batal(Request $request, TiketPemeliharaan $tiket): JsonResponse
+    {
+        $validated = $request->validate(['alasan' => 'required|string|max:500']);
+
+        if ($tiket->status !== TiketPemeliharaan::DIJADWALKAN) {
+            return response()->json(['message' => 'Pembatalan hanya untuk tiket TSA yang sudah dijadwalkan.'], 422);
+        }
+
+        if ($tiket->menungguPembatalan()) {
+            return response()->json(['message' => 'Permintaan pembatalan masih menunggu jawaban TSA.'], 422);
+        }
+
+        $tiket->ajukanPembatalan($validated['alasan']);
+
+        return $this->berhasil('Permintaan pembatalan dikirim ke TSA.', $tiket);
     }
 
     /** Tandai tiket Mandiri selesai beserta bukti dan tanggal isi ulang. */
