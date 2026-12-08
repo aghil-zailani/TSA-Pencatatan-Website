@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Barang;
 use App\Models\Notifikasi;
+use App\Models\TiketPemeliharaan;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Carbon;
 
@@ -36,7 +37,8 @@ class NotifikasiController extends Controller
 
     /**
      * Buat pengingat hari ini untuk barang yang belum pernah dicek,
-     * sudah lebih dari 60 hari, atau mendekati 60 hari (lebih dari 50 hari).
+     * sudah lebih dari 60 hari, atau mendekati 60 hari (lebih dari 50 hari),
+     * serta pengingat isi ulang untuk unit yang mendekati kedaluwarsa.
      */
     public function generate(): JsonResponse
     {
@@ -60,6 +62,8 @@ class NotifikasiController extends Controller
                 );
             }
         }
+
+        TiketPemeliharaan::kirimPengingatKedaluwarsa();
 
         return response()->json(['message' => 'Notifikasi berhasil digenerate']);
     }

@@ -14,7 +14,7 @@ use Illuminate\Validation\Rule;
 /** Laporan inspeksi APAR/HYDRANT yang dikirim inspektor. */
 class LaporanAPKController extends Controller
 {
-    /** Kondisi fisik di laporan → kondisi yang disimpan di barang. */
+    /** Kondisi fisik di laporan → kondisi yang disimpan di unit dan barang. */
     private const KONDISI_BARANG = ['Good' => 'baik', 'Korosif' => 'korosif', 'Bad' => 'rusak'];
 
     public function terakhir(string $qr): JsonResponse
@@ -54,6 +54,10 @@ class LaporanAPKController extends Controller
             return response()->json(['message' => 'Barang terkait QR Code tidak ditemukan.'], 404);
         }
 
+        if ($qrCode->tiketTerbuka()->exists()) {
+            return response()->json(['message' => 'Unit ini sedang dalam pemeliharaan, inspeksi setelah pemeliharaan selesai.'], 422);
+        }
+
         $tipe = $qrCode->kategori();
         $data = $request->validate($this->rulesPerTipe($tipe));
         $user = $request->user();
@@ -76,7 +80,7 @@ class LaporanAPKController extends Controller
                 'status' => 'Pending',
             ]);
 
-            $barang->update(['kondisi' => self::KONDISI_BARANG[$request->kondisi_fisik]]);
+            $barang->setKondisiUnit($qrCode, self::KONDISI_BARANG[$request->kondisi_fisik]);
 
             Notifikasi::create([
                 'barang_id' => $barang->id_barang,

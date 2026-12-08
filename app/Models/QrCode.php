@@ -27,10 +27,17 @@ class QrCode extends Model
         'qr_code_path',
         'tanggal_pembuatan',
         'status_qr',
+        'kondisi',
+        'tanggal_isi_ulang',
+        'tanggal_kedaluwarsa',
+        'pengingat_kedaluwarsa_at',
     ];
 
     protected $casts = [
         'tanggal_pembuatan' => 'datetime',
+        'tanggal_isi_ulang' => 'date',
+        'tanggal_kedaluwarsa' => 'date',
+        'pengingat_kedaluwarsa_at' => 'datetime',
     ];
 
     public function barang(): BelongsTo
@@ -44,6 +51,33 @@ class QrCode extends Model
         return $this->hasOne(LaporanAPK::class, 'id_qr', 'nomor_identifikasi')
             ->orderByDesc('tanggal_inspeksi')
             ->orderByDesc('created_at');
+    }
+
+    /** Tiket pemeliharaan yang masih berjalan (paling banyak satu per unit). */
+    public function tiketTerbuka(): HasOne
+    {
+        return $this->hasOne(TiketPemeliharaan::class, 'id_qr', 'nomor_identifikasi')->terbuka()->orderByDesc('id');
+    }
+
+    /** Tiket pemeliharaan terakhir yang sudah selesai. */
+    public function tiketSelesaiTerakhir(): HasOne
+    {
+        return $this->hasOne(TiketPemeliharaan::class, 'id_qr', 'nomor_identifikasi')
+            ->where('status', TiketPemeliharaan::SELESAI)
+            ->orderByDesc('tanggal_selesai')
+            ->orderByDesc('id');
+    }
+
+    /** Kondisi unit ini; unit yang belum pernah dilaporkan mengikuti barangnya. */
+    public function kondisiUnit(): ?string
+    {
+        return $this->kondisi ?? $this->barang?->kondisi;
+    }
+
+    /** Aktif, Perlu tindakan, atau Dalam pemeliharaan (mengikuti tiket yang terbuka). */
+    public function statusUnit(): string
+    {
+        return $this->tiketTerbuka?->statusUnit() ?? TiketPemeliharaan::STATUS_UNIT_AKTIF;
     }
 
     /**

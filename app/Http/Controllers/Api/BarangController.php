@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Barang;
 use App\Models\QrCode;
+use App\Models\TiketPemeliharaan;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -28,6 +29,8 @@ class BarangController extends Controller
                 'qr_codes.nomor_identifikasi',
                 'qr_codes.qr_code_path',
                 'qr_codes.tanggal_pembuatan',
+                'qr_codes.kondisi as kondisi_unit',
+                'qr_codes.tanggal_kedaluwarsa',
                 'barangs.id_barang',
                 'barangs.nama_barang',
                 'barangs.tipe_barang',
@@ -41,35 +44,56 @@ class BarangController extends Controller
                 'barangs.berat_barang',
                 'barangs.satuan',
                 'barangs.status',
-            ])
-            ->each(function (Barang $item) {
-                $item->tipe_barang_kategori = $item->kategoriInspeksi();
-                $item->qr_code_url = storage_url($item->qr_code_path);
-            });
+            ]);
+
+        $tiketTerbuka = TiketPemeliharaan::terbuka()
+            ->whereIn('id_qr', $inventory->pluck('nomor_identifikasi'))
+            ->get()
+            ->keyBy('id_qr');
+
+        $inventory->each(function (Barang $item) use ($tiketTerbuka) {
+            $tiket = $tiketTerbuka->get($item->nomor_identifikasi);
+            $item->tipe_barang_kategori = $item->kategoriInspeksi();
+            $item->qr_code_url = storage_url($item->qr_code_path);
+            $item->kondisi = $item->kondisi_unit ?? $item->kondisi;
+            $item->tanggal_kedaluwarsa = $item->tanggal_kedaluwarsa ? date('d-m-Y', strtotime($item->tanggal_kedaluwarsa)) : null;
+            $item->status_unit = $tiket?->statusUnit() ?? TiketPemeliharaan::STATUS_UNIT_AKTIF;
+            $item->tiket = $tiket ? $tiket->only(['id', 'nomor', 'jenis', 'pengerjaan', 'status']) : null;
+            unset($item->kondisi_unit);
+        });
 
         return response()->json(['message' => 'List inventory (QR based)', 'data' => $inventory]);
     }
 
-    /** Ringkasan dashboard: jumlah unit (QR) berkondisi baik / perlu cek per kategori. */
+    /**
+     * Ringkasan dashboard: jumlah unit (QR) berkondisi baik / perlu cek per
+     * kategori, dan jumlah unit yang sedang dalam alur pemeliharaan.
+     */
     public function ringkasan(Request $request): JsonResponse
     {
-        $unit = QrCode::with('barang:id_barang,tipe_barang,tipe_barang_kategori,kondisi')->get()
-            ->pluck('barang')
-            ->filter(fn (?Barang $b) => $b?->kategoriInspeksi());
+        $unit = QrCode::with(['barang:id_barang,tipe_barang,tipe_barang_kategori,kondisi', 'tiketTerbuka'])->get()
+            ->filter(fn (QrCode $qr) => $qr->barang?->kategoriInspeksi());
 
         $hitung = function (Collection $items): array {
-            $baik = $items->filter(fn ($b) => in_array(strtolower((string) $b->kondisi), Barang::KONDISI_BAIK, true))->count();
+            $baik = $items->filter(fn (QrCode $qr) => in_array(strtolower((string) $qr->kondisiUnit()), Barang::KONDISI_BAIK, true))->count();
 
             return ['total' => $items->count(), 'baik' => $baik, 'perlu_cek' => $items->count() - $baik];
         };
 
         $perKategori = fn (string $kategori) => $hitung(
-            $unit->filter(fn (Barang $b) => $b->kategoriInspeksi() === $kategori)
+            $unit->filter(fn (QrCode $qr) => $qr->barang->kategoriInspeksi() === $kategori)
         );
+
+        $statusUnit = $unit->map(fn (QrCode $qr) => $qr->statusUnit())->countBy();
 
         return response()->json($hitung($unit) + [
             'apar' => $perKategori('APAR'),
             'hydrant' => $perKategori('HYDRANT'),
+            'pemeliharaan' => [
+                'perlu_tindakan' => $statusUnit[TiketPemeliharaan::STATUS_UNIT_PERLU_TINDAKAN] ?? 0,
+                'dalam_pemeliharaan' => $statusUnit[TiketPemeliharaan::STATUS_UNIT_DALAM_PEMELIHARAAN] ?? 0,
+                'menunggu_konfirmasi' => TiketPemeliharaan::where('status', TiketPemeliharaan::MENUNGGU_KONFIRMASI)->count(),
+            ],
             'user_role' => $request->user()->role,
         ]);
     }
@@ -77,7 +101,7 @@ class BarangController extends Controller
     /** Hasil scan QR oleh inspektor: data unit dan apakah sudah waktunya inspeksi. */
     public function scan(string $qr): JsonResponse
     {
-        $qrCode = QrCode::with(['barang', 'laporanTerakhir'])->nomor($qr)->first();
+        $qrCode = QrCode::with(['barang', 'laporanTerakhir', 'tiketTerbuka', 'tiketSelesaiTerakhir'])->nomor($qr)->first();
 
         if (! $qrCode?->barang) {
             return response()->json(['status' => 'not_recognized', 'message' => 'QR Code atau barang tidak dikenali.'], 404);
@@ -98,7 +122,7 @@ class BarangController extends Controller
                 'tipe_barang_kategori' => $qrCode->kategori(),
                 'jenis_barang' => $barang->jenis_barang,
                 'media' => $barang->media,
-                'kondisi' => $barang->kondisi,
+                'kondisi' => $qrCode->kondisiUnit(),
                 'lokasi_barang' => $barang->lokasi,
                 'qr_code' => $qrCode->nomor_identifikasi,
                 'inspection_status' => $this->statusInspeksi($qrCode),
@@ -109,7 +133,7 @@ class BarangController extends Controller
     /** Detail satu unit (QR) beserta laporan inspeksi terakhirnya. */
     public function detail(string $qr): JsonResponse
     {
-        $qrCode = QrCode::with(['barang', 'laporanTerakhir'])->nomor($qr)->first();
+        $qrCode = QrCode::with(['barang', 'laporanTerakhir', 'tiketTerbuka.barang', 'tiketSelesaiTerakhir'])->nomor($qr)->first();
 
         if (! $qrCode?->barang) {
             return response()->json(['message' => 'QR Code tidak ditemukan'], 404);
@@ -120,12 +144,17 @@ class BarangController extends Controller
         return response()->json([
             'message' => 'Detail barang',
             'data' => $barang->only([
-                'id_barang', 'nama_barang', 'tipe_barang', 'jenis_barang', 'media', 'kondisi', 'lokasi',
+                'id_barang', 'nama_barang', 'tipe_barang', 'jenis_barang', 'media', 'lokasi',
                 'merek_barang', 'ukuran_barang', 'berat_barang', 'satuan', 'jumlah_barang',
             ]) + [
+                'kondisi' => $qrCode->kondisiUnit(),
                 'tipe_barang_kategori' => $qrCode->kategori(),
                 'qr_code' => $qrCode->nomor_identifikasi,
                 'qr_code_url' => storage_url($qrCode->qr_code_path),
+                'status_unit' => $qrCode->statusUnit(),
+                'tiket' => $qrCode->tiketTerbuka?->toApiArray(),
+                'tanggal_isi_ulang' => $qrCode->tanggal_isi_ulang?->format('d-m-Y'),
+                'tanggal_kedaluwarsa' => $qrCode->tanggal_kedaluwarsa?->format('d-m-Y'),
                 'inspection_status' => $this->statusInspeksi($qrCode),
                 'laporan_terakhir' => $qrCode->laporanTerakhir?->toApiArray(),
             ],
@@ -136,6 +165,29 @@ class BarangController extends Controller
     {
         $laporan = $qrCode->laporanTerakhir;
         $terakhir = $laporan?->tanggal_inspeksi;
+
+        // Unit yang sedang dipelihara dikunci sampai tiketnya selesai.
+        if ($tiket = $qrCode->tiketTerbuka) {
+            return [
+                'is_due' => false,
+                'status_text' => "{$tiket->statusUnit()}: {$tiket->jenis} ({$tiket->status})",
+                'last_inspection' => $terakhir?->format('d-m-Y'),
+                'next_inspection' => null,
+                'dalam_pemeliharaan' => true,
+            ];
+        }
+
+        // Setelah pemeliharaan selesai, unit diperiksa ulang.
+        $selesai = $qrCode->tiketSelesaiTerakhir;
+
+        if ($selesai && $terakhir && $selesai->tanggal_selesai?->gt($laporan->created_at)) {
+            return [
+                'is_due' => true,
+                'status_text' => 'Selesai dipelihara, perlu inspeksi ulang',
+                'last_inspection' => $terakhir->format('d-m-Y'),
+                'next_inspection' => null,
+            ];
+        }
 
         if (! $terakhir) {
             return ['is_due' => true, 'status_text' => 'Siap inspeksi', 'last_inspection' => null, 'next_inspection' => null];

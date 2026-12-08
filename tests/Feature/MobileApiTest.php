@@ -188,10 +188,14 @@ Nomor Identifikasi: {$id}-002"])
         $this->getJson('/api/supervisor-umum/laporan?status=Pending')->assertOk()->assertJsonCount(1, 'data');
         $url = "/api/supervisor-umum/laporan/{$laporan->id_laporan_pemeliharaan}/validasi";
         $this->postJson($url, ['status' => 'Ditolak'])->assertUnprocessable();
-        $this->postJson($url, ['status' => 'Diterima'])->assertOk()->assertJsonPath('data.status', 'Diterima');
+        $this->postJson($url, ['status' => 'Diterima'])->assertUnprocessable()->assertJsonValidationErrors('pengerjaan');
+        $this->postJson($url, ['status' => 'Diterima', 'pengerjaan' => 'TSA'])->assertOk()
+            ->assertJsonPath('data.status', 'Diterima')
+            ->assertJsonPath('tiket.jenis', 'Perbaikan');
         $this->postJson($url, ['status' => 'Ditolak', 'catatan_validasi' => 'x'])->assertUnprocessable();
 
-        $this->getJson('/api/notifikasi')->assertOk()->assertJsonCount(2, 'data');
+        // Laporan baru, validasi, dan tiket pemeliharaan.
+        $this->getJson('/api/notifikasi')->assertOk()->assertJsonCount(3, 'data');
     }
 
     public function test_supervisor_umum_updates_company_identity(): void

@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\NotifikasiController;
 use App\Http\Controllers\Api\SupervisorUmum\BarangController as SupervisorUmumBarangController;
 use App\Http\Controllers\Api\SupervisorUmum\InspektorController;
 use App\Http\Controllers\Api\SupervisorUmum\LaporanController as SupervisorUmumLaporanController;
+use App\Http\Controllers\Api\SupervisorUmum\PemeliharaanController;
 use App\Http\Controllers\Api\SupervisorUmum\PerusahaanController;
 use App\Http\Controllers\Api\UserController;
 use Illuminate\Support\Facades\Route;
@@ -57,5 +58,13 @@ Route::middleware('auth:sanctum')->group(function () {
 
         Route::get('/laporan', [SupervisorUmumLaporanController::class, 'index']);
         Route::post('/laporan/{laporan}/validasi', [SupervisorUmumLaporanController::class, 'validasi']);
+
+        Route::get('/pemeliharaan', [PemeliharaanController::class, 'index']);
+        Route::post('/pemeliharaan', [PemeliharaanController::class, 'store']);
+        Route::get('/pemeliharaan/{tiket}', [PemeliharaanController::class, 'show']);
+        Route::put('/pemeliharaan/{tiket}/pengerjaan', [PemeliharaanController::class, 'pengerjaan']);
+        Route::post('/pemeliharaan/{tiket}/selesai', [PemeliharaanController::class, 'selesai']);
+        Route::post('/pemeliharaan/{tiket}/konfirmasi', [PemeliharaanController::class, 'konfirmasi']);
+        Route::post('/pemeliharaan/{tiket}/komplain', [PemeliharaanController::class, 'komplain']);
     });
 });

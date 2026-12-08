@@ -313,8 +313,8 @@
                                 </ul>
                             </li>
 
-                            <li class="sidebar-group {{ request()->is('supervisor/validasi-barang-masuk*', 'supervisor/validasi-laporan/*', 'supervisor/validasi/barang-keluar*', 'supervisor/pemeliharaan-validasi*', 'supervisor/pemeliharaan-riwayat*') ? 'is-open' : '' }}">
-                                <button type="button" class="sidebar-title sidebar-group-toggle" aria-expanded="{{ request()->is('supervisor/validasi-barang-masuk*', 'supervisor/validasi-laporan/*', 'supervisor/validasi/barang-keluar*', 'supervisor/pemeliharaan-validasi*', 'supervisor/pemeliharaan-riwayat*') ? 'true' : 'false' }}" aria-controls="sidebar-validasi-pemeliharaan">
+                            <li class="sidebar-group {{ request()->is('supervisor/validasi-barang-masuk*', 'supervisor/validasi-laporan/*', 'supervisor/validasi/barang-keluar*', 'supervisor/pemeliharaan-validasi*', 'supervisor/pemeliharaan-riwayat*', 'supervisor/tiket-pemeliharaan*') ? 'is-open' : '' }}">
+                                <button type="button" class="sidebar-title sidebar-group-toggle" aria-expanded="{{ request()->is('supervisor/validasi-barang-masuk*', 'supervisor/validasi-laporan/*', 'supervisor/validasi/barang-keluar*', 'supervisor/pemeliharaan-validasi*', 'supervisor/pemeliharaan-riwayat*', 'supervisor/tiket-pemeliharaan*') ? 'true' : 'false' }}" aria-controls="sidebar-validasi-pemeliharaan">
                                     <span>Validasi dan Pemeliharaan</span>
                                     <i class="bi bi-chevron-down sidebar-group-chevron"></i>
                                 </button>
@@ -341,6 +341,12 @@
                                         <a href="{{ route('supervisor.pemeliharaan.riwayat') }}" class='sidebar-link'>
                                             <i class="bi bi-wrench-adjustable-circle"></i>
                                             <span>Riwayat Pemeliharaan</span>
+                                        </a>
+                                    </li>
+                                    <li class="sidebar-item {{ request()->is('supervisor/tiket-pemeliharaan*') ? 'active' : '' }}">
+                                        <a href="{{ route('supervisor.tiket.index') }}" class='sidebar-link'>
+                                            <i class="bi bi-fire"></i>
+                                            <span>Tiket Pemeliharaan Klien</span>
                                         </a>
                                     </li>
                                 </ul>

@@ -6,6 +6,7 @@ use App\Models\Concerns\MilikPerusahaan;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
@@ -18,6 +19,9 @@ class Barang extends Model
 
     /** Nilai kondisi yang dihitung "baik" di ringkasan dashboard. */
     public const KONDISI_BAIK = ['baik', 'bagus', 'oke', 'good'];
+
+    /** Urutan keparahan kondisi; kondisi barang = kondisi unit terburuk. */
+    private const BOBOT_KONDISI = ['korosif' => 1, 'rusak' => 2];
 
     protected $table = 'barangs';
 
@@ -104,5 +108,30 @@ class Barang extends Model
     public function laporan(): HasMany
     {
         return $this->hasMany(LaporanAPK::class, 'id_barang', 'id_barang');
+    }
+
+    /** Akun supervisor umum (perusahaan) pemilik barang; null untuk barang PT TSA. */
+    public function perusahaan(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'supervisor_umum_id');
+    }
+
+    /**
+     * Simpan kondisi satu unit, lalu jadikan kondisi barang sama dengan unit
+     * terburuknya. Unit yang belum punya kondisi sendiri memakai kondisi
+     * barang saat ini, supaya satu unit rusak tidak mengubah unit lain.
+     */
+    public function setKondisiUnit(QrCode $qrCode, string $kondisi): void
+    {
+        $units = QrCode::withoutGlobalScopes()->where('id_barang', $this->id_barang);
+        (clone $units)->whereNull('kondisi')->update(['kondisi' => $this->kondisi ?: 'baik']);
+        (clone $units)->whereKey($qrCode->getKey())->update(['kondisi' => $kondisi]);
+        $qrCode->kondisi = $kondisi;
+
+        $terburuk = (clone $units)->pluck('kondisi')
+            ->sortByDesc(fn ($k) => self::BOBOT_KONDISI[strtolower((string) $k)] ?? 0)
+            ->first();
+
+        $this->update(['kondisi' => $terburuk]);
     }
 }

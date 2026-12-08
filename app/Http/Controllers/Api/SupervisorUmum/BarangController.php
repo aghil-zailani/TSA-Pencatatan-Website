@@ -72,6 +72,11 @@ class BarangController extends Controller
         ] + $this->rules(wajib: false), ['jumlah_barang.min' => 'Jumlah tidak boleh kurang dari unit yang sudah punya QR (:min).']);
 
         DB::transaction(function () use ($barang, $validated) {
+            // Kondisi yang diubah langsung oleh supervisor umum berlaku untuk semua unit.
+            if (array_key_exists('kondisi', $validated) && $validated['kondisi'] !== $barang->kondisi) {
+                $barang->qrCodes()->update(['kondisi' => null]);
+            }
+
             $barang->update($validated);
             $this->lengkapiQr($barang);
         });
