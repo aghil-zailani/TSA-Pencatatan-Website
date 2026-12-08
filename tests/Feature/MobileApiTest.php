@@ -139,6 +139,12 @@ Nomor Identifikasi: {$id}-002"])
         $this->getJson('/api/barang/APAR-CO2-001')->assertJsonPath('data.inspection_status.is_due', false);
         $this->getJson('/api/barang/APAR-CO2-002')->assertJsonPath('data.inspection_status.is_due', true);
         $this->getJson('/api/barang/detail/APAR-CO2-002')->assertJsonPath('data.laporan_terakhir', null);
+
+        // Laporan yang ditolak membuat unit kembali perlu diinspeksi.
+        LaporanAPK::where('id_qr', 'APAR-CO2-001')->update(['status' => 'Ditolak']);
+        $this->getJson('/api/barang/APAR-CO2-001')
+            ->assertJsonPath('data.inspection_status.is_due', true)
+            ->assertJsonPath('data.inspection_status.next_inspection', null);
     }
 
     public function test_hydrant_report_is_saved_and_validated_by_its_supervisor_umum(): void

@@ -134,10 +134,21 @@ class BarangController extends Controller
 
     private function statusInspeksi(QrCode $qrCode): array
     {
-        $terakhir = $qrCode->laporanTerakhir?->tanggal_inspeksi;
+        $laporan = $qrCode->laporanTerakhir;
+        $terakhir = $laporan?->tanggal_inspeksi;
 
         if (! $terakhir) {
             return ['is_due' => true, 'status_text' => 'Siap inspeksi', 'last_inspection' => null, 'next_inspection' => null];
+        }
+
+        // Laporan yang ditolak supervisor harus diulang, jadi tidak menunda jadwal.
+        if ($laporan->status === 'Ditolak') {
+            return [
+                'is_due' => true,
+                'status_text' => 'Laporan terakhir ditolak, perlu inspeksi ulang',
+                'last_inspection' => $terakhir->format('d-m-Y'),
+                'next_inspection' => null,
+            ];
         }
 
         $berikutnya = $terakhir->copy()->addMonths(self::INTERVAL_INSPEKSI_BULAN);

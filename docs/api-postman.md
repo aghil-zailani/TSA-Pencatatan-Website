@@ -198,6 +198,8 @@ Body: tidak ada
 
 Scan QR dan validasi barang APAR/HYDRANT. Jika isi QR berupa teks panjang/multiline, URL encode nilainya saat dimasukkan ke path.
 
+`data.inspection_status.is_due` bernilai `true` bila unit belum pernah diinspeksi, laporan terakhirnya sudah lewat 6 bulan, atau laporan terakhirnya berstatus `Ditolak` (inspeksi harus diulang).
+
 Auth: Bearer token
 
 Path parameter:
