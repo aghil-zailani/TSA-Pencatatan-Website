@@ -23,17 +23,22 @@ class MobileApiTest extends TestCase
         $this->inspektor('insp-alpha', $perusahaan);
         $this->user('gudang', 'staff_gudang');
 
-        $this->postJson('/api/login-android', ['username' => 'insp-alpha', 'password' => 'password123'])
+        $this->postJson('/api/login-android', ['email' => 'insp-alpha@example.com', 'password' => 'password123'])
             ->assertOk()
             ->assertJsonPath('user.role', 'inspektor')
             ->assertJsonPath('user.perusahaan.nama_instansi', 'PT alpha')
             ->assertJsonStructure(['access_token']);
 
-        $this->postJson('/api/login-android', ['username' => 'gudang', 'password' => 'password123'])
+        $this->postJson('/api/login-android', ['email' => 'gudang@example.com', 'password' => 'password123'])
             ->assertForbidden();
 
-        $this->postJson('/api/login-android', ['username' => 'insp-alpha', 'password' => 'salah'])
-            ->assertUnprocessable();
+        $this->postJson('/api/login-android', ['email' => 'insp-alpha@example.com', 'password' => 'salah'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('email');
+
+        $this->postJson('/api/login-android', ['username' => 'insp-alpha', 'password' => 'password123'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('email');
     }
 
     public function test_unauthenticated_and_wrong_role_requests_get_json_errors(): void

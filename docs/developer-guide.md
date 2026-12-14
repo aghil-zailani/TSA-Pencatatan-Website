@@ -48,7 +48,7 @@ Pemisahan data dipasang di model lewat trait `App\Models\Concerns\MilikPerusahaa
 
 Kode yang memang perlu melihat data lintas perusahaan harus memanggil `withoutGlobalScope('perusahaan')` secara eksplisit. Contohnya halaman web tiket TSA.
 
-Aturan username dan password ada di `User::USERNAME_RULES` dan `User::PASSWORD_RULES` (minimal 8 karakter, dengan konfirmasi).
+Aplikasi mobile login dengan email. `username` hanya nama tampilan (misalnya nama inspektor di laporan); saat daftar tanpa username, `User::usernameDariEmail()` membuatnya dari email. Aturan username dan password ada di `User::USERNAME_RULES` dan `User::PASSWORD_RULES` (minimal 8 karakter, dengan konfirmasi).
 
 ## Alur utama
 

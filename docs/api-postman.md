@@ -48,7 +48,7 @@ Response sukses berisi `access_token` dan `token_type: Bearer`.
 
 ### POST /login-android
 
-Login aplikasi mobile. Hanya role `inspektor` yang diizinkan.
+Login aplikasi mobile dengan email. Hanya role `supervisor_umum` dan `inspektor` yang diizinkan; role lain mendapat 403. Email atau password salah mendapat 422 pada field `email`.
 
 Auth: tidak perlu token
 
@@ -56,7 +56,7 @@ Body JSON:
 
 ```json
 {
-  "username": "inspektor1",
+  "email": "inspektor1@contoh.com",
   "password": "password"
 }
 ```
@@ -74,8 +74,8 @@ format yang diterima JPG, PNG, atau WEBP dengan ukuran maksimal 5 MB.
 | --- | --- |
 | `nama_instansi` | required, string, max 255 |
 | `lokasi_instansi` | required, string, max 1000 |
-| `username` | required, string, max 255, unique users |
-| `email` | required, email, max 255, unique users |
+| `username` | opsional, huruf/angka/underscore, unique users. Bila kosong, dibuat dari bagian depan email (`budi.santoso@x.id` → `budi_santoso`). Hanya nama tampilan, bukan untuk login |
+| `email` | required, email, max 255, unique users. Dipakai untuk login |
 | `password` | required, string, min 8 |
 | `password_confirmation` | required, sama dengan password |
 | `foto_instansi` | nullable, JPG/PNG/WEBP, max 5 MB |

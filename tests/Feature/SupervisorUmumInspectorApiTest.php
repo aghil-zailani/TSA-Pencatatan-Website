@@ -55,6 +55,27 @@ class SupervisorUmumInspectorApiTest extends TestCase
         $this->assertTrue(Hash::check('password123', User::where('username', 'supervisor_baru')->value('password')));
     }
 
+    public function test_registration_without_username_derives_it_from_email(): void
+    {
+        $data = [
+            'nama_instansi' => 'Dinas Pemadam',
+            'lokasi_instansi' => 'Bandung',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+        ];
+
+        $this->postJson('/api/register', $data + ['email' => 'budi.santoso@example.com'])
+            ->assertCreated()
+            ->assertJsonPath('user.username', 'budi_santoso');
+        $this->postJson('/api/register', $data + ['email' => 'budi.santoso@contoh.com'])
+            ->assertCreated()
+            ->assertJsonPath('user.username', 'budi_santoso2');
+
+        $this->postJson('/api/login-android', ['email' => 'budi.santoso@example.com', 'password' => 'password123'])
+            ->assertOk()
+            ->assertJsonPath('user.username', 'budi_santoso');
+    }
+
     public function test_registration_without_optional_photo_is_supported(): void
     {
         $this->postJson('/api/register', [

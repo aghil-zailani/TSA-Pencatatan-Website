@@ -16,11 +16,13 @@ class RegisterController extends Controller
     public function register(Request $request): JsonResponse
     {
         $validated = $request->validate(PerusahaanController::rules() + [
-            'username' => ['required', ...User::USERNAME_RULES, 'unique:users,username'],
+            'username' => ['sometimes', 'required', ...User::USERNAME_RULES, 'unique:users,username'],
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', ...User::PASSWORD_RULES],
         ]);
 
+        // Login mobile memakai email; username hanya nama tampilan, dibuat dari email bila tidak dikirim.
+        $validated['username'] ??= User::usernameDariEmail($validated['email']);
         $validated['foto_instansi'] = $request->file('foto_instansi')?->store('foto_instansi', 'public');
 
         try {

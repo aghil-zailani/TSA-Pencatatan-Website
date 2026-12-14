@@ -23,6 +23,20 @@ class User extends Authenticatable
     /** Aturan username akun mobile; sama dengan validasi login di aplikasi. */
     public const USERNAME_RULES = ['string', 'min:3', 'max:255', 'regex:/^[A-Za-z0-9_]+$/'];
 
+    /** Nama tampilan unik dari bagian depan email, misalnya budi.santoso@x.id -> budi_santoso. */
+    public static function usernameDariEmail(string $email): string
+    {
+        $dasar = preg_replace('/[^A-Za-z0-9_]+/', '_', strstr($email, '@', true) ?: $email);
+        $dasar = str_pad(trim($dasar, '_') ?: 'akun', 3, '0');
+        $username = $dasar;
+
+        for ($i = 2; static::where('username', $username)->exists(); $i++) {
+            $username = $dasar.$i;
+        }
+
+        return $username;
+    }
+
     /** Aturan password baru akun mobile (daftar, akun inspektor, ubah password). */
     public const PASSWORD_RULES = ['string', 'min:8', 'confirmed'];
 

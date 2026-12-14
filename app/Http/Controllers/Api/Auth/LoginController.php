@@ -24,19 +24,19 @@ class LoginController extends Controller
         return $this->berhasil($user, ['token_type' => 'Bearer']);
     }
 
-    /** Login aplikasi mobile dengan username; hanya supervisor umum dan inspektor. */
+    /** Login aplikasi mobile dengan email; hanya supervisor umum dan inspektor. */
     public function loginAndroid(Request $request): JsonResponse
     {
         $request->validate([
-            'username' => 'required|string',
+            'email' => 'required|string|email',
             'password' => 'required|string',
         ]);
 
         $user = $this->cekPassword(
-            User::where('username', $request->username)->first(),
+            User::where('email', trim($request->email))->first(),
             $request->password,
-            'username',
-            'Username atau Password salah.',
+            'email',
+            'Email atau Password salah.',
         );
 
         if (! in_array($user->role, User::MOBILE_ROLES, true)) {
