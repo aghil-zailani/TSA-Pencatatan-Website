@@ -60,6 +60,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/laporan/{laporan}/validasi', [SupervisorUmumLaporanController::class, 'validasi']);
 
         Route::get('/pemeliharaan', [PemeliharaanController::class, 'index']);
+        Route::get('/pemeliharaan/perlu-diajukan', [PemeliharaanController::class, 'perluDiajukan']);
         Route::post('/pemeliharaan', [PemeliharaanController::class, 'store']);
         Route::get('/pemeliharaan/{tiket}', [PemeliharaanController::class, 'show']);
         Route::put('/pemeliharaan/{tiket}/pengerjaan', [PemeliharaanController::class, 'pengerjaan']);

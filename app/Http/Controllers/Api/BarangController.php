@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Barang;
+use App\Models\LaporanAPK;
 use App\Models\QrCode;
 use App\Models\TiketPemeliharaan;
 use Illuminate\Http\JsonResponse;
@@ -50,14 +51,18 @@ class BarangController extends Controller
             ->whereIn('id_qr', $inventory->pluck('nomor_identifikasi'))
             ->get()
             ->keyBy('id_qr');
+        $perluPengajuan = LaporanAPK::perluPengajuan($inventory->pluck('nomor_identifikasi')->all());
 
-        $inventory->each(function (Barang $item) use ($tiketTerbuka) {
+        $inventory->each(function (Barang $item) use ($tiketTerbuka, $perluPengajuan) {
             $tiket = $tiketTerbuka->get($item->nomor_identifikasi);
+            $pengajuan = $tiket ? null : $perluPengajuan->get($item->nomor_identifikasi);
             $item->tipe_barang_kategori = $item->kategoriInspeksi();
             $item->qr_code_url = storage_url($item->qr_code_path);
             $item->kondisi = $item->kondisi_unit ?? $item->kondisi;
             $item->tanggal_kedaluwarsa = $item->tanggal_kedaluwarsa ? date('d-m-Y', strtotime($item->tanggal_kedaluwarsa)) : null;
-            $item->status_unit = $tiket?->statusUnit() ?? TiketPemeliharaan::STATUS_UNIT_AKTIF;
+            $item->status_unit = $tiket?->statusUnit()
+                ?? ($pengajuan ? TiketPemeliharaan::STATUS_UNIT_PERLU_TINDAKAN : TiketPemeliharaan::STATUS_UNIT_AKTIF);
+            $item->perlu_pengajuan = $pengajuan?->toPengajuanArray();
             $item->tiket = $tiket ? $tiket->only(['id', 'nomor', 'jenis', 'pengerjaan', 'status']) : null;
             unset($item->kondisi_unit);
         });
@@ -84,7 +89,11 @@ class BarangController extends Controller
             $unit->filter(fn (QrCode $qr) => $qr->barang->kategoriInspeksi() === $kategori)
         );
 
-        $statusUnit = $unit->map(fn (QrCode $qr) => $qr->statusUnit())->countBy();
+        $perluPengajuan = LaporanAPK::perluPengajuan($unit->pluck('nomor_identifikasi')->values()->all());
+        $statusUnit = $unit->map(fn (QrCode $qr) => $qr->tiketTerbuka?->statusUnit()
+            ?? ($perluPengajuan->has($qr->nomor_identifikasi)
+                ? TiketPemeliharaan::STATUS_UNIT_PERLU_TINDAKAN
+                : TiketPemeliharaan::STATUS_UNIT_AKTIF))->countBy();
 
         return response()->json($hitung($unit) + [
             'apar' => $perKategori('APAR'),
@@ -93,6 +102,7 @@ class BarangController extends Controller
                 'perlu_tindakan' => $statusUnit[TiketPemeliharaan::STATUS_UNIT_PERLU_TINDAKAN] ?? 0,
                 'dalam_pemeliharaan' => $statusUnit[TiketPemeliharaan::STATUS_UNIT_DALAM_PEMELIHARAAN] ?? 0,
                 'menunggu_konfirmasi' => TiketPemeliharaan::where('status', TiketPemeliharaan::MENUNGGU_KONFIRMASI)->count(),
+                'perlu_diajukan' => $unit->filter(fn (QrCode $qr) => ! $qr->tiketTerbuka && $perluPengajuan->has($qr->nomor_identifikasi))->count(),
             ],
             'user_role' => $request->user()->role,
         ]);
@@ -153,6 +163,7 @@ class BarangController extends Controller
                 'qr_code_url' => storage_url($qrCode->qr_code_path),
                 'status_unit' => $qrCode->statusUnit(),
                 'tiket' => $qrCode->tiketTerbuka?->toApiArray(),
+                'perlu_pengajuan' => $qrCode->tiketTerbuka ? null : $qrCode->laporanPerluPengajuan()?->toPengajuanArray(),
                 'tanggal_isi_ulang' => $qrCode->tanggal_isi_ulang?->format('d-m-Y'),
                 'tanggal_kedaluwarsa' => $qrCode->tanggal_kedaluwarsa?->format('d-m-Y'),
                 'inspection_status' => $this->statusInspeksi($qrCode),

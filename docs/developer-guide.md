@@ -56,7 +56,7 @@ Aplikasi mobile login dengan email. `username` hanya nama tampilan (misalnya nam
 2. **Barang dan QR:** Supervisor Umum menambah barang. Backend membuat ID barang (`SU{id}-APAR-0001`) dan satu QR per unit (`…-001`, `…-002`).
 3. **Inspeksi:** inspektor memindai QR. `GET /api/barang/{qr}` mengembalikan `inspection_status.is_due`. Unit jatuh tempo bila belum pernah diinspeksi, laporan terakhir lewat 6 bulan, laporan terakhir ditolak, atau pemeliharaannya baru selesai.
 4. **Validasi:** Supervisor Umum menerima atau menolak laporan lewat `POST /api/supervisor-umum/laporan/{id}/validasi`.
-5. **Pemeliharaan:** laporan diterima dengan tindakan Isi Ulang, Ganti, Repair, atau Broken membuat tiket. Lihat [ADR 0001](adr/0001-tiket-pemeliharaan-per-unit.md) untuk status, jalur Mandiri dan TSA, dan alasannya, serta [ADR 0002](adr/0002-penarikan-tiket-tsa-butuh-persetujuan.md) untuk aturan memindahkan tiket antara Mandiri dan TSA.
+5. **Pemeliharaan:** laporan diterima dengan tindakan Isi Ulang, Ganti, Repair, atau Broken membuat unit "Perlu tindakan" (`LaporanAPK::perluPengajuan()`). Supervisor Umum lalu mengajukan tiketnya sendiri dan memilih Mandiri atau TSA. Lihat [ADR 0001](adr/0001-tiket-pemeliharaan-per-unit.md) untuk status, jalur Mandiri dan TSA, dan alasannya, serta [ADR 0002](adr/0002-penarikan-tiket-tsa-butuh-persetujuan.md) untuk aturan memindahkan tiket antara Mandiri dan TSA.
 
 ## Letak kode
 

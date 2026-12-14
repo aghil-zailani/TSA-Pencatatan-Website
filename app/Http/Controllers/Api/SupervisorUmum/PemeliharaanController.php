@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\SupervisorUmum;
 
 use App\Http\Controllers\Controller;
+use App\Models\LaporanAPK;
 use App\Models\QrCode;
 use App\Models\TiketPemeliharaan;
 use Illuminate\Http\JsonResponse;
@@ -30,22 +31,46 @@ class PemeliharaanController extends Controller
         return response()->json(['data' => $tiket]);
     }
 
+    /** Laporan diterima yang butuh pemeliharaan tapi belum diajukan. */
+    public function perluDiajukan(): JsonResponse
+    {
+        return response()->json(['data' => LaporanAPK::perluPengajuan()->values()->map->toPengajuanArray()]);
+    }
+
     public function show(TiketPemeliharaan $tiket): JsonResponse
     {
         return response()->json(['data' => $tiket->load('barang')->toApiArray()]);
     }
 
-    /** Ajukan tiket untuk satu unit tanpa menunggu laporan inspeksi. */
+    /**
+     * Ajukan tiket untuk satu unit: dari laporan yang sudah diterima
+     * (id_laporan), atau manual tanpa laporan (mis. pengingat kedaluwarsa).
+     */
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'qr_code' => 'required|string',
+            'id_laporan' => 'nullable|integer',
+            'qr_code' => 'required_without:id_laporan|nullable|string',
             'jenis' => ['required', Rule::in(TiketPemeliharaan::JENIS)],
             'pengerjaan' => ['required', Rule::in(TiketPemeliharaan::PENGERJAAN)],
             'catatan' => 'nullable|string|max:500',
         ]);
 
-        $qrCode = QrCode::with('barang')->nomor($validated['qr_code'])->first();
+        $laporan = null;
+
+        if (isset($validated['id_laporan'])) {
+            $laporan = LaporanAPK::find($validated['id_laporan']);
+
+            if (! $laporan) {
+                return response()->json(['message' => 'Laporan tidak ditemukan.'], 404);
+            }
+
+            if (! LaporanAPK::perluPengajuan([$laporan->id_qr])->first()?->is($laporan)) {
+                return response()->json(['message' => 'Laporan ini tidak sedang menunggu pengajuan pemeliharaan.'], 422);
+            }
+        }
+
+        $qrCode = QrCode::with('barang')->nomor($laporan?->id_qr ?? $validated['qr_code'])->first();
 
         if (! $qrCode?->barang) {
             return response()->json(['message' => 'Unit tidak ditemukan.'], 404);
@@ -56,7 +81,7 @@ class PemeliharaanController extends Controller
         }
 
         $tiket = TiketPemeliharaan::buat(
-            $qrCode, $validated['jenis'], $validated['pengerjaan'], $request->user(), catatan: $validated['catatan'] ?? null,
+            $qrCode, $validated['jenis'], $validated['pengerjaan'], $request->user(), $laporan, $validated['catatan'] ?? null,
         );
 
         return response()->json([

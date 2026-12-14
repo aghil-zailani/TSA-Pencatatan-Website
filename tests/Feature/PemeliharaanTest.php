@@ -12,6 +12,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 class PemeliharaanTest extends TestCase
@@ -24,7 +25,7 @@ class PemeliharaanTest extends TestCase
         Storage::fake('public');
     }
 
-    public function test_accepting_a_refill_report_creates_a_mandiri_ticket_that_locks_the_unit_until_done(): void
+    public function test_accepted_refill_report_waits_for_the_company_to_request_a_mandiri_ticket_that_locks_the_unit(): void
     {
         $alpha = $this->perusahaan('alpha');
         $insp = $this->inspektor('insp_alpha', $alpha);
@@ -34,13 +35,30 @@ class PemeliharaanTest extends TestCase
         $this->actingAs($alpha, 'sanctum');
         $this->getJson('/api/supervisor-umum/laporan')->assertJsonPath('data.0.butuh_pemeliharaan', true);
         $url = "/api/supervisor-umum/laporan/{$laporan->id_laporan_pemeliharaan}/validasi";
-        $this->postJson($url, ['status' => 'Diterima'])->assertUnprocessable()->assertJsonValidationErrors('pengerjaan');
-        $tiket = $this->postJson($url, ['status' => 'Diterima', 'pengerjaan' => 'Mandiri'])
-            ->assertOk()
-            ->assertJsonPath('tiket.jenis', 'Isi Ulang')
-            ->assertJsonPath('tiket.status', 'Dikerjakan mandiri')
-            ->assertJsonPath('tiket.status_unit', 'Dalam pemeliharaan')
-            ->json('tiket');
+        $this->postJson($url, ['status' => 'Diterima'])->assertOk()
+            ->assertJsonPath('perlu_pengajuan.jenis', 'Isi Ulang')
+            ->assertJsonPath('perlu_pengajuan.id_laporan', $laporan->id_laporan_pemeliharaan);
+
+        // Menerima laporan hanya verifikasi: unit menunggu pengajuan dari SU.
+        $this->assertSame(0, TiketPemeliharaan::count());
+        $this->getJson('/api/barangs')->assertJsonPath('data.0.status_unit', 'Perlu tindakan')
+            ->assertJsonPath('data.0.perlu_pengajuan.jenis', 'Isi Ulang')
+            ->assertJsonPath('data.1.perlu_pengajuan', null);
+        $this->getJson('/api/barang/ringkasan')->assertJsonPath('pemeliharaan.perlu_diajukan', 1);
+        $this->getJson('/api/barang/detail/APAR-A-001')->assertJsonPath('data.perlu_pengajuan.jenis', 'Isi Ulang');
+        $this->getJson('/api/supervisor-umum/laporan')->assertJsonPath('data.0.bisa_ajukan_pemeliharaan', true);
+        $this->getJson('/api/supervisor-umum/pemeliharaan/perlu-diajukan')
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.qr_code', 'APAR-A-001');
+
+        $tiket = $this->ajukan($laporan, 'Mandiri')
+            ->assertJsonPath('data.jenis', 'Isi Ulang')
+            ->assertJsonPath('data.status', 'Dikerjakan mandiri')
+            ->assertJsonPath('data.status_unit', 'Dalam pemeliharaan')
+            ->json('data');
+        $this->postJson('/api/supervisor-umum/pemeliharaan', [
+            'id_laporan' => $laporan->id_laporan_pemeliharaan, 'jenis' => 'Isi Ulang', 'pengerjaan' => 'TSA',
+        ])->assertUnprocessable();
+        $this->getJson('/api/supervisor-umum/pemeliharaan/perlu-diajukan')->assertJsonCount(0, 'data');
 
         $this->getJson('/api/barangs')->assertJsonPath('data.0.status_unit', 'Dalam pemeliharaan')
             ->assertJsonPath('data.1.status_unit', 'Aktif');
@@ -96,9 +114,8 @@ class PemeliharaanTest extends TestCase
         $laporan = $this->lapor($insp, 'APAR-B-001', 'Bad', 'Ganti', 'Tabung penyok');
 
         $this->actingAs($alpha, 'sanctum');
-        $id = $this->postJson("/api/supervisor-umum/laporan/{$laporan->id_laporan_pemeliharaan}/validasi", [
-            'status' => 'Diterima', 'pengerjaan' => 'TSA',
-        ])->assertJsonPath('tiket.status', 'Menunggu TSA')->assertJsonPath('tiket.catatan_laporan', 'Tabung penyok')->json('tiket.id');
+        $id = $this->terimaDanAjukan($laporan, 'TSA')
+            ->assertJsonPath('data.status', 'Menunggu TSA')->assertJsonPath('data.catatan_laporan', 'Tabung penyok')->json('data.id');
         $this->getJson('/api/barang/ringkasan')->assertJsonPath('pemeliharaan.perlu_tindakan', 1);
 
         // Perusahaan lain tidak bisa melihat tiket ini.
@@ -157,13 +174,14 @@ class PemeliharaanTest extends TestCase
 
         $this->actingAs($alpha, 'sanctum');
         $this->postJson("/api/supervisor-umum/laporan/{$baik->id_laporan_pemeliharaan}/validasi", ['status' => 'Diterima'])
-            ->assertOk()->assertJsonPath('tiket', null);
+            ->assertOk()->assertJsonPath('perlu_pengajuan', null);
         $this->postJson("/api/supervisor-umum/laporan/{$ditolak->id_laporan_pemeliharaan}/validasi", [
             'status' => 'Ditolak', 'catatan_validasi' => 'Foto buram',
-        ])->assertOk()->assertJsonPath('tiket', null);
-        $id = $this->postJson("/api/supervisor-umum/laporan/{$isiUlang->id_laporan_pemeliharaan}/validasi", [
-            'status' => 'Diterima', 'pengerjaan' => 'Mandiri',
-        ])->json('tiket.id');
+        ])->assertOk()->assertJsonPath('perlu_pengajuan', null);
+        $this->postJson('/api/supervisor-umum/pemeliharaan', [
+            'id_laporan' => $ditolak->id_laporan_pemeliharaan, 'jenis' => 'Isi Ulang', 'pengerjaan' => 'Mandiri',
+        ])->assertUnprocessable();
+        $id = $this->terimaDanAjukan($isiUlang, 'Mandiri')->json('data.id');
 
         // Mandiri ke TSA wajib beralasan.
         $this->putJson("/api/supervisor-umum/pemeliharaan/{$id}/pengerjaan", ['pengerjaan' => 'TSA'])
@@ -188,9 +206,7 @@ class PemeliharaanTest extends TestCase
         $laporan = $this->lapor($insp, 'APAR-F-001', 'Good', 'Isi Ulang');
 
         $this->actingAs($alpha, 'sanctum');
-        $id = $this->postJson("/api/supervisor-umum/laporan/{$laporan->id_laporan_pemeliharaan}/validasi", [
-            'status' => 'Diterima', 'pengerjaan' => 'TSA',
-        ])->json('tiket.id');
+        $id = $this->terimaDanAjukan($laporan, 'TSA')->json('data.id');
         $this->postJson("/api/supervisor-umum/pemeliharaan/{$id}/batal", ['alasan' => 'x'])->assertUnprocessable();
 
         $this->sebagaiWeb($tsa);
@@ -285,6 +301,24 @@ class PemeliharaanTest extends TestCase
     {
         $this->withoutMiddleware(EnsureSingleActiveSession::class);
         $this->actingAs($user, 'web');
+    }
+
+    /** SU menerima laporan, lalu mengajukan pemeliharaannya. */
+    private function terimaDanAjukan(LaporanAPK $laporan, string $pengerjaan): TestResponse
+    {
+        $this->postJson("/api/supervisor-umum/laporan/{$laporan->id_laporan_pemeliharaan}/validasi", ['status' => 'Diterima'])
+            ->assertOk();
+
+        return $this->ajukan($laporan, $pengerjaan);
+    }
+
+    private function ajukan(LaporanAPK $laporan, string $pengerjaan): TestResponse
+    {
+        return $this->postJson('/api/supervisor-umum/pemeliharaan', [
+            'id_laporan' => $laporan->id_laporan_pemeliharaan,
+            'jenis' => $laporan->fresh()->jenisPemeliharaan(),
+            'pengerjaan' => $pengerjaan,
+        ])->assertCreated();
     }
 
     private function lapor(User $insp, string $qr, string $kondisi, string $tindakan, ?string $catatan = null): LaporanAPK

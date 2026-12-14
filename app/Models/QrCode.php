@@ -74,10 +74,26 @@ class QrCode extends Model
         return $this->kondisi ?? $this->barang?->kondisi;
     }
 
-    /** Aktif, Perlu tindakan, atau Dalam pemeliharaan (mengikuti tiket yang terbuka). */
+    /**
+     * Aktif, Perlu tindakan, atau Dalam pemeliharaan. Mengikuti tiket yang
+     * terbuka; tanpa tiket, unit yang laporannya diterima dan butuh
+     * pemeliharaan tapi belum diajukan juga Perlu tindakan.
+     */
     public function statusUnit(): string
     {
-        return $this->tiketTerbuka?->statusUnit() ?? TiketPemeliharaan::STATUS_UNIT_AKTIF;
+        if ($this->tiketTerbuka) {
+            return $this->tiketTerbuka->statusUnit();
+        }
+
+        return $this->laporanPerluPengajuan()
+            ? TiketPemeliharaan::STATUS_UNIT_PERLU_TINDAKAN
+            : TiketPemeliharaan::STATUS_UNIT_AKTIF;
+    }
+
+    /** Laporan diterima unit ini yang menunggu pengajuan pemeliharaan, bila ada. */
+    public function laporanPerluPengajuan(): ?LaporanAPK
+    {
+        return LaporanAPK::perluPengajuan([$this->nomor_identifikasi])->first();
     }
 
     /**

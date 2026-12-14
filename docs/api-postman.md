@@ -174,7 +174,7 @@ Body: tidak ada
 
 ### GET /barang/ringkasan
 
-Ringkasan jumlah unit, kondisi baik, perlu cek, APAR, dan HYDRANT. Kondisi dihitung per unit (QR). `pemeliharaan` berisi jumlah unit `perlu_tindakan` dan `dalam_pemeliharaan`, serta jumlah tiket `menunggu_konfirmasi`.
+Ringkasan jumlah unit, kondisi baik, perlu cek, APAR, dan HYDRANT. Kondisi dihitung per unit (QR). `pemeliharaan` berisi jumlah unit `perlu_tindakan` (termasuk yang menunggu pengajuan) dan `dalam_pemeliharaan`, jumlah tiket `menunggu_konfirmasi`, dan jumlah unit `perlu_diajukan`.
 
 Auth: Bearer token
 
@@ -182,7 +182,7 @@ Body: tidak ada
 
 ### GET /barang/detail/{qr}
 
-Detail barang berdasarkan `nomor_identifikasi` QR. `kondisi` adalah kondisi unit itu. Respons juga berisi `status_unit` (`Aktif`, `Perlu tindakan`, `Dalam pemeliharaan`), `tiket` (tiket pemeliharaan yang masih berjalan atau `null`), `tanggal_isi_ulang`, dan `tanggal_kedaluwarsa`.
+Detail barang berdasarkan `nomor_identifikasi` QR. `kondisi` adalah kondisi unit itu. Respons juga berisi `status_unit` (`Aktif`, `Perlu tindakan`, `Dalam pemeliharaan`), `tiket` (tiket pemeliharaan yang masih berjalan atau `null`), `perlu_pengajuan` (laporan diterima yang menunggu pengajuan atau `null`), `tanggal_isi_ulang`, dan `tanggal_kedaluwarsa`.
 
 Auth: Bearer token
 
@@ -470,15 +470,16 @@ Validasi:
 
 ### POST /supervisor-umum/laporan/{id}/validasi
 
-Terima atau tolak laporan inspeksi.
+Terima atau tolak laporan inspeksi. Ini verifikasi saja dan tidak membuat tiket.
 
 | Field | Rule |
 | --- | --- |
 | `status` | required, `Diterima` atau `Ditolak` |
 | `catatan_validasi` | wajib bila `Ditolak`, max 255 |
-| `pengerjaan` | `Mandiri` atau `TSA`; wajib bila `Diterima` dan tindakan laporan `Isi Ulang`, `Ganti`, `Repair`, atau `Broken` |
 
-Laporan diterima dengan tindakan tersebut membuat tiket pemeliharaan untuk unitnya (`Isi Ulang` → Isi Ulang, `Ganti` → Ganti, `Repair`/`Broken` → Perbaikan) dan mengembalikannya di `tiket`. `GET /supervisor-umum/laporan` menandai laporan seperti ini dengan `butuh_pemeliharaan: true`.
+Bila laporan diterima dan tindakannya `Isi Ulang`, `Ganti`, `Repair`, atau `Broken`, unitnya menjadi `Perlu tindakan` dan respons berisi `perlu_pengajuan` (`id_laporan`, `qr_code`, `jenis`, …). Jenisnya: `Isi Ulang` → Isi Ulang, `Ganti` → Ganti, `Repair`/`Broken` → Perbaikan. Supervisor umum lalu mengajukan tiketnya lewat `POST /supervisor-umum/pemeliharaan` dengan `id_laporan`.
+
+`GET /supervisor-umum/laporan` menandai laporan dengan `butuh_pemeliharaan` (tindakannya butuh pemeliharaan) dan `bisa_ajukan_pemeliharaan` (sudah diterima dan belum diajukan).
 
 ### Pemeliharaan (supervisor umum)
 
@@ -496,7 +497,8 @@ Tiket isi ulang, ganti, atau perbaikan per unit. Satu unit hanya punya satu tike
 | Method | Endpoint | Keterangan |
 | --- | --- | --- |
 | GET | `/supervisor-umum/pemeliharaan?status=terbuka\|selesai` | Daftar tiket perusahaan |
-| POST | `/supervisor-umum/pemeliharaan` | Ajukan tiket manual: `qr_code`, `jenis` (`Isi Ulang`, `Ganti`, `Perbaikan`), `pengerjaan`, `catatan` opsional |
+| GET | `/supervisor-umum/pemeliharaan/perlu-diajukan` | Laporan diterima yang butuh pemeliharaan tapi belum diajukan, satu per unit |
+| POST | `/supervisor-umum/pemeliharaan` | Ajukan tiket: `id_laporan` (dari laporan yang menunggu pengajuan) atau `qr_code` (manual), `jenis` (`Isi Ulang`, `Ganti`, `Perbaikan`), `pengerjaan`, `catatan` opsional. Laporan yang sudah diajukan atau tidak menunggu pengajuan ditolak 422 |
 | GET | `/supervisor-umum/pemeliharaan/{id}` | Detail tiket |
 | PUT | `/supervisor-umum/pemeliharaan/{id}/pengerjaan` | Ganti `pengerjaan` langsung: `Mandiri` → `TSA` dari status `Dikerjakan mandiri` dengan `alasan` wajib (max 500), atau `TSA` → `Mandiri` selama `Menunggu TSA`. Status `Dijadwalkan` ditolak 422; pakai `/batal` |
 | POST | `/supervisor-umum/pemeliharaan/{id}/batal` | `alasan` wajib. Minta TSA membatalkan tiket `Dijadwalkan` agar dikerjakan mandiri. Supervisor TSA menyetujui (tiket pindah ke `Dikerjakan mandiri`) atau menolak dengan catatan di web; selama menunggu, TSA tidak bisa memulai tiket |
