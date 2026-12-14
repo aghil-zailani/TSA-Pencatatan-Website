@@ -468,6 +468,10 @@ Validasi:
 | `lokasi_barang` | nullable, string |
 | `qr_code_path` | nullable, string |
 
+### GET /supervisor-umum/laporan/menunggu
+
+Jumlah laporan yang menunggu validasi (`jumlah`) dan laporan terbarunya (`terbaru`: `id`, `nama_barang`, `qr_code`, `username`, atau `null`). Aplikasi memanggilnya berkala untuk badge tab Laporan dan notifikasi laporan baru.
+
 ### POST /supervisor-umum/laporan/{id}/validasi
 
 Terima atau tolak laporan inspeksi. Ini verifikasi saja dan tidak membuat tiket.

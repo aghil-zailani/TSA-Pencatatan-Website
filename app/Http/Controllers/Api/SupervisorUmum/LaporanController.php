@@ -32,6 +32,23 @@ class LaporanController extends Controller
         return response()->json(['data' => $laporan]);
     }
 
+    /** Jumlah laporan yang menunggu validasi dan laporan terbarunya, untuk badge dan notifikasi aplikasi. */
+    public function menunggu(): JsonResponse
+    {
+        $menunggu = LaporanAPK::where('status', 'Pending');
+        $terbaru = (clone $menunggu)->orderByDesc('id_laporan_pemeliharaan')->first();
+
+        return response()->json([
+            'jumlah' => $menunggu->count(),
+            'terbaru' => $terbaru ? [
+                'id' => $terbaru->id_laporan_pemeliharaan,
+                'nama_barang' => $terbaru->nama_barang,
+                'qr_code' => $terbaru->id_qr,
+                'username' => $terbaru->username,
+            ] : null,
+        ]);
+    }
+
     /**
      * Terima atau tolak laporan. Ini verifikasi saja: laporan diterima yang
      * butuh isi ulang/ganti/perbaikan membuat unit "Perlu tindakan", lalu

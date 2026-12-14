@@ -57,6 +57,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::delete('/barang/{barang}', [SupervisorUmumBarangController::class, 'destroy']);
 
         Route::get('/laporan', [SupervisorUmumLaporanController::class, 'index']);
+        Route::get('/laporan/menunggu', [SupervisorUmumLaporanController::class, 'menunggu']);
         Route::post('/laporan/{laporan}/validasi', [SupervisorUmumLaporanController::class, 'validasi']);
 
         Route::get('/pemeliharaan', [PemeliharaanController::class, 'index']);

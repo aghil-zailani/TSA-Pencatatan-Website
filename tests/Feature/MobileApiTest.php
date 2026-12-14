@@ -191,12 +191,16 @@ Nomor Identifikasi: {$id}-002"])
 
         $this->actingAs($alpha, 'sanctum');
         $this->getJson('/api/supervisor-umum/laporan?status=Pending')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson('/api/supervisor-umum/laporan/menunggu')->assertOk()
+            ->assertJsonPath('jumlah', 1)
+            ->assertJsonPath('terbaru.id', $laporan->id_laporan_pemeliharaan);
         $url = "/api/supervisor-umum/laporan/{$laporan->id_laporan_pemeliharaan}/validasi";
         $this->postJson($url, ['status' => 'Ditolak'])->assertUnprocessable();
         $this->postJson($url, ['status' => 'Diterima'])->assertOk()
             ->assertJsonPath('data.status', 'Diterima')
             ->assertJsonPath('perlu_pengajuan.jenis', 'Perbaikan');
         $this->postJson($url, ['status' => 'Ditolak', 'catatan_validasi' => 'x'])->assertUnprocessable();
+        $this->getJson('/api/supervisor-umum/laporan/menunggu')->assertJsonPath('jumlah', 0)->assertJsonPath('terbaru', null);
 
         // Laporan baru dan validasi; tiket baru dibuat saat SU mengajukannya.
         $this->getJson('/api/notifikasi')->assertOk()->assertJsonCount(2, 'data');
