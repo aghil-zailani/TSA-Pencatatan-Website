@@ -25,6 +25,7 @@ class LaporanController extends Controller
 
         $laporan = $laporan->map(fn (LaporanAPK $l) => $l->toApiArray() + [
             'butuh_pemeliharaan' => $l->jenisPemeliharaan() !== null,
+            'jenis_pemeliharaan' => $l->jenisPemeliharaan(),
             'bisa_ajukan_pemeliharaan' => $perluPengajuan->get($l->id_qr)?->is($l) ?? false,
         ]);
 

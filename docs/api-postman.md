@@ -479,7 +479,7 @@ Terima atau tolak laporan inspeksi. Ini verifikasi saja dan tidak membuat tiket.
 
 Bila laporan diterima dan tindakannya `Isi Ulang`, `Ganti`, `Repair`, atau `Broken`, unitnya menjadi `Perlu tindakan` dan respons berisi `perlu_pengajuan` (`id_laporan`, `qr_code`, `jenis`, …). Jenisnya: `Isi Ulang` → Isi Ulang, `Ganti` → Ganti, `Repair`/`Broken` → Perbaikan. Supervisor umum lalu mengajukan tiketnya lewat `POST /supervisor-umum/pemeliharaan` dengan `id_laporan`.
 
-`GET /supervisor-umum/laporan` menandai laporan dengan `butuh_pemeliharaan` (tindakannya butuh pemeliharaan) dan `bisa_ajukan_pemeliharaan` (sudah diterima dan belum diajukan).
+`GET /supervisor-umum/laporan` menandai laporan dengan `butuh_pemeliharaan` (tindakannya butuh pemeliharaan), `jenis_pemeliharaan` dan `bisa_ajukan_pemeliharaan` (sudah diterima dan belum diajukan).
 
 ### Pemeliharaan (supervisor umum)
 
