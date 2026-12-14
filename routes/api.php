@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\Auth\LoginController;
 use App\Http\Controllers\Api\Auth\RegisterController;
 use App\Http\Controllers\Api\BarangController;
+use App\Http\Controllers\Api\Dev\MasukSebagaiController;
 use App\Http\Controllers\Api\LaporanAPKController;
 use App\Http\Controllers\Api\NotifikasiController;
 use App\Http\Controllers\Api\SupervisorUmum\BarangController as SupervisorUmumBarangController;
@@ -22,6 +23,13 @@ Route::post('/login', [LoginController::class, 'login']);
 Route::post('/login-android', [LoginController::class, 'loginAndroid']);
 Route::post('/register', [RegisterController::class, 'register']);
 Route::get('/test', fn () => ['message' => 'API Test Berhasil!']);
+
+// Khusus develop: ganti akun cepat tanpa password. Tidak terdaftar di
+// produksi, dan tetap butuh header X-Dev-Kunci = DEV_MASUK_KUNCI.
+if (app()->environment('local', 'testing') && config('app.dev_masuk_kunci')) {
+    Route::get('/dev/akun', [MasukSebagaiController::class, 'akun']);
+    Route::post('/dev/masuk-sebagai/{user}', [MasukSebagaiController::class, 'masuk']);
+}
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::post('/logout', [LoginController::class, 'logout']);

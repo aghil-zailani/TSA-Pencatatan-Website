@@ -22,6 +22,15 @@ Butuh PHP 8.2+, Composer, Node.js, dan MySQL.
 
 Aplikasi mobile membaca alamat server dari `LOCAL_SERVER` di `.env` repo mobile. Emulator Android bisa memakai alamat LAN laptop atau tunnel HTTPS.
 
+### Ganti akun cepat (khusus develop)
+
+Supaya tidak bolak-balik login saat menguji, build debug aplikasi mobile punya tombol "Ganti akun (dev)". Tombol itu memanggil `GET /api/dev/akun` dan `POST /api/dev/masuk-sebagai/{id}`.
+
+- Rute ini hanya terdaftar bila `APP_ENV` bernilai `local` (atau `testing`) dan `DEV_MASUK_KUNCI` terisi.
+- Setiap permintaan wajib membawa header `X-Dev-Kunci` yang sama dengan `DEV_MASUK_KUNCI`. Server lokal bisa terbuka ke publik lewat tunnel, jadi kunci ini tetap perlu.
+- Isi `DEV_MASUK_KUNCI` dengan nilai acak yang sama di `.env` backend dan `.env` mobile. Jangan isi di server produksi.
+- Hanya akun Supervisor Umum dan inspektor yang bisa dimasuki.
+
 ## Tes
 
 - `composer test` menjalankan semua tes PHPUnit.
