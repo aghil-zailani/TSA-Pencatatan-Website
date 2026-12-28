@@ -1,80 +1,81 @@
 <?php
 
-use App\Http\Controllers\Api\Auth\LoginController as ApiLoginController;
+use App\Http\Controllers\Api\Auth\LoginController;
 use App\Http\Controllers\Api\Auth\RegisterController;
 use App\Http\Controllers\Api\BarangController;
+use App\Http\Controllers\Api\Dev\MasukSebagaiController;
 use App\Http\Controllers\Api\LaporanAPKController;
 use App\Http\Controllers\Api\NotifikasiController;
-use App\Http\Controllers\Api\SupervisorUmumBarangController;
-use App\Http\Controllers\Api\SupervisorUmumInspectorController;
+use App\Http\Controllers\Api\SupervisorUmum\BarangController as SupervisorUmumBarangController;
+use App\Http\Controllers\Api\SupervisorUmum\InspektorController;
+use App\Http\Controllers\Api\SupervisorUmum\LaporanController as SupervisorUmumLaporanController;
+use App\Http\Controllers\Api\SupervisorUmum\PemeliharaanController;
+use App\Http\Controllers\Api\SupervisorUmum\PerusahaanController;
 use App\Http\Controllers\Api\UserController;
-use App\Http\Controllers\StaffGudang\DashboardController as StaffDashboardController;
-// use App\Http\Controllers\Api\LaporanAPKController;
-use App\Http\Controllers\Supervisor\MasterDataController;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
-Route::middleware(['api'])->group(function () {
-    Route::post('/login', [ApiLoginController::class, 'login']);
-    Route::post('/register', [RegisterController::class, 'register']);
+/*
+| API untuk aplikasi mobile. Data barang, QR, laporan, dan notifikasi otomatis
+| dibatasi ke perusahaan user yang login (lihat App\Models\Concerns\MilikPerusahaan).
+*/
 
-    // Punya Zura
-    Route::post('/login-android', [ApiLoginController::class, 'loginAndroid']);
+Route::post('/login', [LoginController::class, 'login']);
+Route::post('/login-android', [LoginController::class, 'loginAndroid']);
+Route::post('/register', [RegisterController::class, 'register']);
+Route::get('/test', fn () => ['message' => 'API Test Berhasil!']);
 
-    Route::put('/user/update', [ApiLoginController::class, 'update']);
+// Khusus develop: ganti akun cepat tanpa password. Tidak terdaftar di
+// produksi, dan tetap butuh header X-Dev-Kunci = DEV_MASUK_KUNCI.
+if (app()->environment('local', 'testing') && config('app.dev_masuk_kunci')) {
+    Route::get('/dev/akun', [MasukSebagaiController::class, 'akun']);
+    Route::post('/dev/masuk-sebagai/{user}', [MasukSebagaiController::class, 'masuk']);
+}
 
-    Route::middleware('auth:sanctum')->group(function () {
+Route::middleware('auth:sanctum')->group(function () {
+    Route::post('/logout', [LoginController::class, 'logout']);
+    Route::get('/user', [UserController::class, 'show']);
+    Route::put('/user/update', [UserController::class, 'update']);
 
-        // Route::post('/barang', [BarangController::class, 'store'])->name('barang.store');
-
+    // Dipakai supervisor umum dan inspektor.
+    Route::middleware('role:supervisor_umum,inspektor')->group(function () {
         Route::get('/barangs', [BarangController::class, 'index']);
         Route::get('/barang/ringkasan', [BarangController::class, 'ringkasan']);
-        Route::get('/barang/detail/{qr}', [BarangController::class, 'detailByQr']);
-        Route::get('/barang/{qrCodeData}', [BarangController::class, 'showByQrCode']);
-
-        Route::post('/laporan-apk', [LaporanAPKController::class, 'store']);
-        Route::post('/laporan-apk/terakhir/{qrCode}', [LaporanAPKController::class, 'lastInspection']);
-
+        Route::get('/barang/detail/{qr}', [BarangController::class, 'detail']);
         Route::get('/notifikasi', [NotifikasiController::class, 'index']);
-        Route::post('/notifikasi/generate', [NotifikasiController::class, 'generateNotifikasi']);
-
-        Route::middleware('role:staff_gudang')->prefix('staff')->group(function () {
-            Route::get('/barang/ringkasan', [BarangController::class, 'ringkasan']);
-            Route::get('/barang/{qrCodeData}', [BarangController::class, 'showByQrCode']);
-            Route::get('/barangs', [BarangController::class, 'index']);
-            Route::put('/user/update', [ApiLoginController::class, 'update']);
-            Route::post('/laporan-apk', [LaporanAPKController::class, 'store']);
-            Route::get('/notifikasi', [NotifikasiController::class, 'index']);
-            Route::post('/notifikasi/generate', [NotifikasiController::class, 'generateNotifikasi']);
-        });
-
-        Route::post('/logout', [ApiLoginController::class, 'logout']);
-        Route::get('/user', function (Request $request) {
-            return $request->user();
-        });
-
-        Route::post('/pengajuan-barangs', [StaffDashboardController::class, 'pengajuanBarangs']);
-
-        Route::put('/user/update', [UserController::class, 'update']);
+        Route::post('/notifikasi/generate', [NotifikasiController::class, 'generate']);
     });
 
-    Route::middleware(['auth:sanctum', 'role:supervisor_umum'])->group(function () {
-        Route::get('/supervisor-umum/inspektor', [SupervisorUmumInspectorController::class, 'index']);
-        Route::post('/supervisor-umum/inspektor', [SupervisorUmumInspectorController::class, 'store']);
-        Route::put('/supervisor-umum/inspektor/{id}', [SupervisorUmumInspectorController::class, 'update']);
-        Route::patch('/supervisor-umum/inspektor/{id}', [SupervisorUmumInspectorController::class, 'update']);
-        Route::delete('/supervisor-umum/inspektor/{id}', [SupervisorUmumInspectorController::class, 'destroy']);
-
-        Route::post('/supervisor-umum/barang', [SupervisorUmumBarangController::class, 'store']);
-        Route::post('/supervisor-umum/scan-qr', [SupervisorUmumBarangController::class, 'scanQr']);
+    // Inspeksi hanya dilakukan inspektor.
+    Route::middleware('role:inspektor')->group(function () {
+        Route::get('/barang/{qr}', [BarangController::class, 'scan']);
+        Route::get('/laporan-apk/terakhir/{qr}', [LaporanAPKController::class, 'terakhir']);
+        Route::post('/laporan-apk', [LaporanAPKController::class, 'store']);
     });
 
-    Route::get('/form-configs/{form_type}', [MasterDataController::class, 'getFormConfigsForMobile']);
-    Route::get('/master-data/{category_name}', [MasterDataController::class, 'getMasterDataByCategory']);
-    // Route::post('/pengajuan-barangs', [StaffDashboardController::class, 'pengajuanBarangs']);
-    Route::post('/transaksi/barang-keluar', [StaffDashboardController::class, 'catatBarangKeluar']);
+    // Pengelolaan perusahaan oleh supervisor umum.
+    Route::middleware('role:supervisor_umum')->prefix('supervisor-umum')->group(function () {
+        Route::get('/perusahaan', [PerusahaanController::class, 'show']);
+        Route::post('/perusahaan', [PerusahaanController::class, 'update']);
 
-    Route::get('/test', function () {
-        return response()->json(['message' => 'API Test Berhasil!']);
+        Route::apiResource('inspektor', InspektorController::class)->except('show');
+
+        Route::post('/scan-qr', [SupervisorUmumBarangController::class, 'scan']);
+        Route::post('/barang', [SupervisorUmumBarangController::class, 'store']);
+        Route::put('/barang/{barang}', [SupervisorUmumBarangController::class, 'update']);
+        Route::delete('/barang/{barang}', [SupervisorUmumBarangController::class, 'destroy']);
+
+        Route::get('/laporan', [SupervisorUmumLaporanController::class, 'index']);
+        Route::get('/laporan/menunggu', [SupervisorUmumLaporanController::class, 'menunggu']);
+        Route::post('/laporan/{laporan}/validasi', [SupervisorUmumLaporanController::class, 'validasi']);
+
+        Route::get('/pemeliharaan', [PemeliharaanController::class, 'index']);
+        Route::get('/pemeliharaan/perlu-diajukan', [PemeliharaanController::class, 'perluDiajukan']);
+        Route::post('/pemeliharaan', [PemeliharaanController::class, 'store']);
+        Route::get('/pemeliharaan/{tiket}', [PemeliharaanController::class, 'show']);
+        Route::put('/pemeliharaan/{tiket}/pengerjaan', [PemeliharaanController::class, 'pengerjaan']);
+        Route::post('/pemeliharaan/{tiket}/batal', [PemeliharaanController::class, 'batal']);
+        Route::post('/pemeliharaan/{tiket}/selesai', [PemeliharaanController::class, 'selesai']);
+        Route::post('/pemeliharaan/{tiket}/konfirmasi', [PemeliharaanController::class, 'konfirmasi']);
+        Route::post('/pemeliharaan/{tiket}/komplain', [PemeliharaanController::class, 'komplain']);
     });
 });

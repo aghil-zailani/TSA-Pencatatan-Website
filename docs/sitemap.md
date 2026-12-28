@@ -42,6 +42,13 @@ Akses: role supervisor
   - /supervisor/pemeliharaan-validasi/{id}
   - /supervisor/laporan/{id}
   - /supervisor/export-laporan
+- Tiket Pemeliharaan Klien (role `supervisor`)
+  - /supervisor/tiket-pemeliharaan
+  - /supervisor/tiket-pemeliharaan/{id}/jadwal
+  - /supervisor/tiket-pemeliharaan/{id}/mulai
+  - /supervisor/tiket-pemeliharaan/{id}/selesai
+  - /supervisor/tiket-pemeliharaan/{id}/setujui-batal
+  - /supervisor/tiket-pemeliharaan/{id}/tolak-batal
 - Riwayat
   - /supervisor/riwayat
   - /supervisor/riwayat-masuk/{reportId}

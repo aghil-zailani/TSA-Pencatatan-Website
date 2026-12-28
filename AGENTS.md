@@ -21,3 +21,16 @@ No project-specific commit convention is documented; use short imperative subjec
 
 ## Configuration and Data Safety
 Keep credentials and environment-specific values in `.env`; never commit secrets. Review migrations and seeders for unintended data changes before submitting.
+
+## Documentation
+Project docs live in `docs/`; start at [`docs/README.md`](docs/README.md). Keep that index and this table in sync when adding, moving, or deleting docs.
+
+| Document | Purpose |
+|---|---|
+| [Developer guide](docs/developer-guide.md) | Run the project, roles, per-company data isolation, main flows, code layout. |
+| [API for Postman](docs/api-postman.md) | API endpoints, fields, and validation rules. |
+| [Sitemap](docs/sitemap.md) | Web pages per role. |
+| [ADRs](docs/adr/README.md) | Approved architecture decisions. |
+
+## Architecture Decision Records (ADRs)
+`docs/adr/` holds short, append-only records of why a structural choice was made. Never create an ADR unprompted. When a change is a new cross-cutting convention, a data-model seam, an auth/isolation invariant, or a choice between competing approaches where a viable alternative was rejected for real reasons, ask the user whether they want one. Name files `NNNN-kebab-title.md`, numbered after the highest existing file, with the sections Context, Decision, Alternatives Considered (one `###` per rejected option with Pros, Cons, and Rejected), and Consequences. Add each new ADR to `docs/adr/README.md`. Never rewrite a past ADR: record a reversal in a new ADR and mark the old one `Superseded by NNNN`.

@@ -48,7 +48,7 @@ Response sukses berisi `access_token` dan `token_type: Bearer`.
 
 ### POST /login-android
 
-Login aplikasi mobile. Hanya role `inspektor` yang diizinkan.
+Login aplikasi mobile dengan email. Hanya role `supervisor_umum` dan `inspektor` yang diizinkan; role lain mendapat 403. Email atau password salah mendapat 422 pada field `email`.
 
 Auth: tidak perlu token
 
@@ -56,7 +56,7 @@ Body JSON:
 
 ```json
 {
-  "username": "inspektor1",
+  "email": "inspektor1@contoh.com",
   "password": "password"
 }
 ```
@@ -74,8 +74,8 @@ format yang diterima JPG, PNG, atau WEBP dengan ukuran maksimal 5 MB.
 | --- | --- |
 | `nama_instansi` | required, string, max 255 |
 | `lokasi_instansi` | required, string, max 1000 |
-| `username` | required, string, max 255, unique users |
-| `email` | required, email, max 255, unique users |
+| `username` | opsional, huruf/angka/underscore, unique users. Bila kosong, dibuat dari bagian depan email (`budi.santoso@x.id` → `budi_santoso`). Hanya nama tampilan, bukan untuk login |
+| `email` | required, email, max 255, unique users. Dipakai untuk login |
 | `password` | required, string, min 8 |
 | `password_confirmation` | required, sama dengan password |
 | `foto_instansi` | nullable, JPG/PNG/WEBP, max 5 MB |
@@ -174,7 +174,7 @@ Body: tidak ada
 
 ### GET /barang/ringkasan
 
-Ringkasan jumlah barang, kondisi baik, perlu cek, APAR, dan HYDRANT.
+Ringkasan jumlah unit, kondisi baik, perlu cek, APAR, dan HYDRANT. Kondisi dihitung per unit (QR). `pemeliharaan` berisi jumlah unit `perlu_tindakan` (termasuk yang menunggu pengajuan) dan `dalam_pemeliharaan`, jumlah tiket `menunggu_konfirmasi`, dan jumlah unit `perlu_diajukan`.
 
 Auth: Bearer token
 
@@ -182,7 +182,7 @@ Body: tidak ada
 
 ### GET /barang/detail/{qr}
 
-Detail barang berdasarkan `nomor_identifikasi` QR.
+Detail barang berdasarkan `nomor_identifikasi` QR. `kondisi` adalah kondisi unit itu. Respons juga berisi `status_unit` (`Aktif`, `Perlu tindakan`, `Dalam pemeliharaan`), `tiket` (tiket pemeliharaan yang masih berjalan atau `null`), `perlu_pengajuan` (laporan diterima yang menunggu pengajuan atau `null`), `tanggal_isi_ulang`, dan `tanggal_kedaluwarsa`.
 
 Auth: Bearer token
 
@@ -197,6 +197,8 @@ Body: tidak ada
 ### GET /barang/{qrCodeData}
 
 Scan QR dan validasi barang APAR/HYDRANT. Jika isi QR berupa teks panjang/multiline, URL encode nilainya saat dimasukkan ke path.
+
+`data.inspection_status.is_due` bernilai `true` bila unit belum pernah diinspeksi, laporan terakhirnya sudah lewat 6 bulan, laporan terakhirnya berstatus `Ditolak` (inspeksi harus diulang), atau pemeliharaannya baru selesai setelah laporan terakhir. Unit yang punya tiket pemeliharaan terbuka selalu `is_due: false` dengan `dalam_pemeliharaan: true`, dan `POST /laporan-apk` untuk unit itu ditolak dengan 422.
 
 Auth: Bearer token
 
@@ -305,7 +307,7 @@ Body: tidak ada
 
 ### POST /notifikasi/generate
 
-Generate notifikasi berdasarkan riwayat inspeksi barang.
+Generate notifikasi berdasarkan riwayat inspeksi barang, ditambah pengingat isi ulang untuk unit yang `tanggal_kedaluwarsa`-nya 30 hari lagi atau sudah lewat (sekali per tanggal kedaluwarsa). Pengingat yang sama dikirim harian oleh `php artisan pemeliharaan:pengingat-kedaluwarsa` (dijadwalkan 07:00 lewat scheduler).
 
 Auth: Bearer token
 
@@ -465,6 +467,52 @@ Validasi:
 | `merek_barang` | nullable, string |
 | `lokasi_barang` | nullable, string |
 | `qr_code_path` | nullable, string |
+
+### GET /supervisor-umum/laporan/menunggu
+
+Jumlah laporan yang menunggu validasi (`jumlah`) dan laporan terbarunya (`terbaru`: `id`, `nama_barang`, `qr_code`, `username`, atau `null`). Aplikasi memanggilnya berkala untuk badge tab Laporan dan notifikasi laporan baru.
+
+### POST /supervisor-umum/laporan/{id}/validasi
+
+Terima atau tolak laporan inspeksi. Ini verifikasi saja dan tidak membuat tiket.
+
+| Field | Rule |
+| --- | --- |
+| `status` | required, `Diterima` atau `Ditolak` |
+| `catatan_validasi` | wajib bila `Ditolak`, max 255 |
+
+Bila laporan diterima dan tindakannya `Isi Ulang`, `Ganti`, `Repair`, atau `Broken`, unitnya menjadi `Perlu tindakan` dan respons berisi `perlu_pengajuan` (`id_laporan`, `qr_code`, `jenis`, …). Jenisnya: `Isi Ulang` → Isi Ulang, `Ganti` → Ganti, `Repair`/`Broken` → Perbaikan. Supervisor umum lalu mengajukan tiketnya lewat `POST /supervisor-umum/pemeliharaan` dengan `id_laporan`.
+
+`GET /supervisor-umum/laporan` menandai laporan dengan `butuh_pemeliharaan` (tindakannya butuh pemeliharaan), `jenis_pemeliharaan` dan `bisa_ajukan_pemeliharaan` (sudah diterima dan belum diajukan).
+
+### Pemeliharaan (supervisor umum)
+
+Tiket isi ulang, ganti, atau perbaikan per unit. Satu unit hanya punya satu tiket terbuka.
+
+| Status | Arti |
+| --- | --- |
+| `Dikerjakan mandiri` | Pengerjaan Mandiri; supervisor umum menandai selesai sendiri |
+| `Menunggu TSA` | Tiket baru jalur TSA |
+| `Dijadwalkan` | TSA mengisi tanggal pengerjaan |
+| `Dikerjakan` | TSA sedang mengerjakan (atau mengerjakan ulang setelah komplain) |
+| `Menunggu konfirmasi` | TSA selesai, menunggu konfirmasi supervisor umum |
+| `Selesai` | Unit kembali `Aktif` dan perlu inspeksi ulang |
+
+| Method | Endpoint | Keterangan |
+| --- | --- | --- |
+| GET | `/supervisor-umum/pemeliharaan?status=terbuka\|selesai` | Daftar tiket perusahaan |
+| GET | `/supervisor-umum/pemeliharaan/perlu-diajukan` | Laporan diterima yang butuh pemeliharaan tapi belum diajukan, satu per unit |
+| POST | `/supervisor-umum/pemeliharaan` | Ajukan tiket: `id_laporan` (dari laporan yang menunggu pengajuan) atau `qr_code` (manual), `jenis` (`Isi Ulang`, `Ganti`, `Perbaikan`), `pengerjaan`, `catatan` opsional. Laporan yang sudah diajukan atau tidak menunggu pengajuan ditolak 422 |
+| GET | `/supervisor-umum/pemeliharaan/{id}` | Detail tiket |
+| PUT | `/supervisor-umum/pemeliharaan/{id}/pengerjaan` | Ganti `pengerjaan` langsung: `Mandiri` → `TSA` dari status `Dikerjakan mandiri` dengan `alasan` wajib (max 500), atau `TSA` → `Mandiri` selama `Menunggu TSA`. Status `Dijadwalkan` ditolak 422; pakai `/batal` |
+| POST | `/supervisor-umum/pemeliharaan/{id}/batal` | `alasan` wajib. Minta TSA membatalkan tiket `Dijadwalkan` agar dikerjakan mandiri. Supervisor TSA menyetujui (tiket pindah ke `Dikerjakan mandiri`) atau menolak dengan catatan di web; selama menunggu, TSA tidak bisa memulai tiket |
+| POST | `/supervisor-umum/pemeliharaan/{id}/selesai` | Multipart, hanya tiket `Dikerjakan mandiri`: `foto` (wajib), `catatan`, `tanggal_isi_ulang` dan `tanggal_kedaluwarsa` (wajib untuk Isi Ulang; kedaluwarsa setelah tanggal isi ulang) |
+| POST | `/supervisor-umum/pemeliharaan/{id}/konfirmasi` | Terima hasil TSA (status `Menunggu konfirmasi`) |
+| POST | `/supervisor-umum/pemeliharaan/{id}/komplain` | `alasan` wajib; tiket kembali `Dikerjakan` |
+
+Respons tiket berisi `bisa_ubah_pengerjaan`, `bisa_ajukan_pembatalan`, `alasan_ke_tsa`, `permintaan_batal`, `permintaan_batal_at`, dan `catatan_tolak_batal`.
+
+Tiket selesai mengubah kondisi unit menjadi `baik` dan menyimpan tanggal isi ulang/kedaluwarsa di unitnya. Tiket jalur TSA dikerjakan supervisor TSA di halaman web `/supervisor/tiket-pemeliharaan`.
 
 ## Staff Prefix
 

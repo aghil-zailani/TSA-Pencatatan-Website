@@ -16,6 +16,12 @@ return [
     'name' => env('APP_NAME', 'Laravel'),
 
     /*
+    | Kunci fitur ganti akun cepat aplikasi mobile (khusus APP_ENV local).
+    | Kosong = fitur mati.
+    */
+    'dev_masuk_kunci' => env('DEV_MASUK_KUNCI'),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Environment
     |--------------------------------------------------------------------------

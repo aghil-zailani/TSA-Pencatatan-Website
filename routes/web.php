@@ -6,6 +6,7 @@ use Maatwebsite\Excel\Facades\Excel;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Supervisor\Pemeliharaan;
 use App\Http\Controllers\Supervisor\MasterDataController;
+use App\Http\Controllers\Supervisor\TiketPemeliharaanController;
 use App\Http\Controllers\Supervisor\DashboardController as SupervisorDashboardController;
 use App\Http\Controllers\StaffGudang\DashboardController as StaffGudangDashboardController;
 use App\Http\Controllers\LoginController as WebLoginController; 
@@ -55,6 +56,16 @@ Route::middleware(['auth', 'single-session'])->prefix('supervisor')->name('super
         return Excel::download(new LaporanExport, 'riwayat-pemeliharaan.xlsx');
     })->name('export.laporan');
     // MODUL PEMELIHARAAN AKHIR
+
+    // Tiket pemeliharaan klien (supervisor umum) yang dikerjakan PT TSA.
+    Route::middleware('role:supervisor')->group(function () {
+        Route::get('/tiket-pemeliharaan', [TiketPemeliharaanController::class, 'index'])->name('tiket.index');
+        Route::post('/tiket-pemeliharaan/{id}/jadwal', [TiketPemeliharaanController::class, 'jadwal'])->name('tiket.jadwal');
+        Route::post('/tiket-pemeliharaan/{id}/mulai', [TiketPemeliharaanController::class, 'mulai'])->name('tiket.mulai');
+        Route::post('/tiket-pemeliharaan/{id}/selesai', [TiketPemeliharaanController::class, 'selesai'])->name('tiket.selesai');
+        Route::post('/tiket-pemeliharaan/{id}/setujui-batal', [TiketPemeliharaanController::class, 'setujuiBatal'])->name('tiket.setujui-batal');
+        Route::post('/tiket-pemeliharaan/{id}/tolak-batal', [TiketPemeliharaanController::class, 'tolakBatal'])->name('tiket.tolak-batal');
+    });
 
     Route::get('/riwayat', [SupervisorDashboardController::class, 'riwayat'])->name('riwayat');
     Route::get('/riwayat-masuk/{reportId}', [LaporanController::class, 'riwayatMasukDetail'])->name('riwayat.detail_masuk');
